@@ -132,6 +132,11 @@ TOOL_DOCS |= {
     "CALC":
         "<CALC>expression</CALC> (exact arithmetic: + - * / ** sqrt() round() avg() etc. Always use it for sums, percentages, "
         "interest and conversions; never work figures out yourself)",
+    "DESKTOP":
+        "<DESKTOP>action</DESKTOP> (operate any Windows program with mouse and keyboard: windows, look|window name (numbers its "
+        "controls), click|n, double|n, right|n, type|n|text (type|0|text types at the cursor), keys|ctrl+s, scroll|down, read, "
+        "wait|seconds. Look first; every action returns fresh numbers, so use the newest. Prefer keyboard shortcuts when you know "
+        "them. For websites use WEBAGENT. Risky clicks ask the user by themselves)",
     "UNDO":
         "<UNDO>last</UNDO> (reverse everything the previous request changed: files, reminders, triggers, to-dos, notes, calendar, "
         "expenses, brightness; or list, or an id from the list)",
@@ -177,6 +182,7 @@ _HINTS: dict[str, str] = {
     "AVATAR": r"avatar",
     "ROBOTICS": r"drone|robot\w*",
     "PROACTIVE": r"suggest\w*",
+    "DESKTOP": r"excel|word|notepad|paint|photoshop|settings|window|app|program|click|type|press|button|menu|shortcut|whatsapp",
     "UNDO": r"undo|undone|revert|reverse|restore|put (?:it|that|them) back",
     "ANALYST": r"analy[sz]e my|my (?:spending|data|habits)|insights?",
     "REVIEW": r"review.*code|code.*review|bugs?",

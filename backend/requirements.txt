@@ -45,3 +45,5 @@ pywin32>=306
 pypdf>=5.0.0
 youtube-transcript-api>=1.0.0
 ddgs>=9.0.0
+
+pynput>=1.7.7  # recording a demonstration for "watch and learn", typing any language

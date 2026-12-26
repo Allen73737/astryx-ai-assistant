@@ -162,6 +162,31 @@ class ProviderTests(unittest.TestCase):
         self.assertLess(client._cooling("@mistral"), 8)
 
 
+class DesktopSafetyTests(unittest.TestCase):
+    def test_off_limits(self):
+        from core.desktop_agent import off_limits
+        for exe, title in (("electron.exe", "Astryx"), ("consent.exe", "User Account Control"), ("chrome.exe", "SBI NetBanking"),
+                           ("bitwarden.exe", "Bitwarden"), ("chrome.exe", "Astryx")):
+            self.assertTrue(off_limits(exe, title), title)
+        self.assertFalse(off_limits("notepad.exe", "notes - Notepad"))
+
+    def test_risks(self):
+        from core.desktop_agent import click_risk, key_risk, type_risk
+        b = lambda n, t="button": {"name": n, "type": t, "aid": "", "rect": (0, 0, 9, 9), "password": False}   # noqa: E731
+        for name in ("Send", "Delete", "Don't Save", "Uninstall", "Pay now", ""):
+            self.assertTrue(click_risk("x.exe", "X", b(name)), name)
+        for name in ("Bold", "File", "Next"):
+            self.assertFalse(click_risk("x.exe", "X", b(name)), name)
+        self.assertTrue(key_risk("explorer.exe", "Desktop", "win+r", None))
+        self.assertTrue(key_risk("whatsapp.exe", "WhatsApp", "enter", None))
+        self.assertTrue(key_risk("explorer.exe", "Docs", "shift+delete", None))
+        self.assertFalse(key_risk("notepad.exe", "Notepad", "ctrl+s", None))
+        self.assertTrue(type_risk("powershell.exe", "PowerShell", None, "dir"))
+        self.assertTrue(type_risk("explorer.exe", "Run", None, "cmd"))
+        self.assertTrue(type_risk("x.exe", "X", {**b("Password", "edit"), "password": True}, "abc"))
+        self.assertFalse(type_risk("excel.exe", "Book1", None, "42\n"))
+
+
 class CalculatorTests(unittest.IsolatedAsyncioTestCase):
     async def test_calc(self):
         from core.calculator import answered_from_head, calculate
@@ -204,6 +229,15 @@ class ToolRunTests(Temp):
         text, _ = await reg.process_response("".join(f"<NEWS>{i}</NEWS>" for i in range(30)))
         self.assertEqual(len(ran), MAX_CALLS_PER_REPLY)
         self.assertIn("Only the first", text)
+
+    async def test_desktop_needs_a_fresh_look(self):
+        from core import desktop_agent as d
+        agent = d.DesktopAgent()
+        agent._hwnd, agent._looked_in = 5, "earlier request"
+        request_id.set("this request")
+        with patch.object(agent, "_find", return_value=5), patch.object(agent, "_act") as act:
+            self.assertIn("look", await agent.handle_command("keys|ctrl+b"))
+            act.assert_not_called()
 
 
 if __name__ == "__main__":
