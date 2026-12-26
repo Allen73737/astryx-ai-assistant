@@ -11,6 +11,7 @@ import structlog
 import aiohttp
 
 from config import settings
+from core.providers import PRESETS, providers
 
 logger = structlog.get_logger(__name__)
 
@@ -119,10 +120,34 @@ class LocalLLMClient:
 
     # ── Rate limits ──
     def _fit_groq(self, messages: list[dict], model: str, max_tokens: int) -> list[dict]:
+        if model.startswith("@"):
+            return fit_tokens(messages, PRESETS[model[1:]]["context"])
         # Groq counts prompt + max_tokens against the per-minute allowance
         return fit_tokens(messages, max(1500, int(self._tpm.get(model, settings.GROQ_TPM) * 0.95) - max_tokens))
 
+    @property
+    def has_cloud(self) -> bool:
+        return bool(self.groq_api_key.strip() or providers.active())
+
+    def _endpoint(self, model: str) -> tuple[str, str, str]:
+        """(base URL, key, model id) for a Groq model name or an "@provider"."""
+        return providers.endpoint(model[1:]) if model.startswith("@") else (self.groq_url, self.groq_api_key, model)
+
+    def _note_provider(self, model: str, status: int, headers, body: str) -> None:
+        if status in (401, 403):
+            providers.reject(model[1:], "The key was refused. Reconnect it in the Autopilot panel.")
+        elif status == 429:
+            try:
+                wait = float(headers.get("retry-after") or 0)
+            except ValueError:
+                wait = 0
+            daily = re.search(r"per ?day|daily|quota exceeded for the day", body, re.IGNORECASE)
+            self._cooldown[model] = time.monotonic() + (wait or (3600 if daily else 30))
+            logger.warning("provider_rate_limited", model=model, daily=bool(daily))
+
     def _note_limits(self, model: str, status: int, headers) -> None:
+        if model.startswith("@"):
+            return
         try:
             self._tpm[model] = int(headers.get("x-ratelimit-limit-tokens") or self._tpm.get(model, settings.GROQ_TPM))
             if status == 429:
@@ -150,7 +175,8 @@ class LocalLLMClient:
         if self._offline():
             return None
         # Not Qwen: in testing it dropped a Malayalam "don't" and turned it into "delete this file"
-        for model in (settings.GROQ_MODEL_CONVERSATION, settings.GROQ_MODEL_CODING):
+        extra = [f"@{n}" for n in providers.active()]
+        for model in (settings.GROQ_MODEL_CONVERSATION, settings.GROQ_MODEL_CODING, *extra):
             if not self._cooling(model):
                 out = await self._attempt_groq_inference(messages, model, 0.0, max_tokens, "low")
                 if out:
@@ -159,11 +185,12 @@ class LocalLLMClient:
 
     async def _attempt_groq_inference(self, messages: list[dict[str, str]], model: str, temperature: float, max_tokens: int, reasoning_effort: str | None = None) -> str | None:
         """Attempt to get a completion from Groq with fast connection failover and robust read timeout."""
-        if not self.groq_api_key:
+        url, key, model_id = self._endpoint(model)
+        if not key:
             return None
         
         payload = {
-            "model": model,
+            "model": model_id,
             "messages": self._fit_groq(messages, model, max_tokens),
             "temperature": temperature,
             "max_tokens": max_tokens,
@@ -172,20 +199,22 @@ class LocalLLMClient:
         if reasoning_effort and model.startswith("openai/gpt-oss"):
             payload["reasoning_effort"] = reasoning_effort  # fewer hidden reasoning tokens = faster replies
         headers = {
-            "Authorization": f"Bearer {self.groq_api_key}",
+            "Authorization": f"Bearer {key}",
             "Content-Type": "application/json"
         }
         # Fast connect timeout (3.5s) for offline failover; generous total read timeout (30s)
         timeout = aiohttp.ClientTimeout(total=30.0, connect=3.5, sock_connect=3.5, sock_read=15.0)
         try:
             async with aiohttp.ClientSession(timeout=timeout) as session:
-                async with session.post(f"{self.groq_url}/chat/completions", json=payload, headers=headers) as resp:
+                async with session.post(f"{url}/chat/completions", json=payload, headers=headers) as resp:
                     self._note_limits(model, resp.status, resp.headers)
                     if resp.status == 200:
                         data = await resp.json()
                         return data["choices"][0]["message"]["content"]
                     else:
-                        if resp.status == 400:
+                        if model.startswith("@"):
+                            self._note_provider(model, resp.status, resp.headers, await resp.text())
+                        elif resp.status == 400:
                             call = recover_tool_call((await resp.json()).get("error"))
                             if call:
                                 return call
@@ -198,11 +227,12 @@ class LocalLLMClient:
 
     async def _attempt_groq_stream_inference(self, messages: list[dict[str, str]], model: str, temperature: float, max_tokens: int, reasoning_effort: str | None = None) -> AsyncIterator[str] | None:
         """Attempt to get a streaming completion from Groq with fast connection failover."""
-        if not self.groq_api_key:
+        url, key, model_id = self._endpoint(model)
+        if not key:
             return None
             
         payload = {
-            "model": model,
+            "model": model_id,
             "messages": self._fit_groq(messages, model, max_tokens),
             "temperature": temperature,
             "max_tokens": max_tokens,
@@ -211,7 +241,7 @@ class LocalLLMClient:
         if reasoning_effort and model.startswith("openai/gpt-oss"):
             payload["reasoning_effort"] = reasoning_effort
         headers = {
-            "Authorization": f"Bearer {self.groq_api_key}",
+            "Authorization": f"Bearer {key}",
             "Content-Type": "application/json"
         }
         # Fast connect timeout (3.5s) for offline failover; stream lifecycle timeout (60s)
@@ -220,10 +250,12 @@ class LocalLLMClient:
         session = None
         try:
             session = aiohttp.ClientSession(timeout=timeout)
-            resp = await session.post(f"{self.groq_url}/chat/completions", json=payload, headers=headers)
+            resp = await session.post(f"{url}/chat/completions", json=payload, headers=headers)
             
             self._note_limits(model, resp.status, resp.headers)
-            if resp.status == 400:
+            if resp.status != 200 and model.startswith("@"):
+                self._note_provider(model, resp.status, resp.headers, await resp.text())
+            elif resp.status == 400:
                 call = recover_tool_call((await resp.json()).get("error"))
                 if call:
                     resp.close()
@@ -416,12 +448,25 @@ class LocalLLMClient:
             logger.warning("native_stream_inference_failed", model=model, error=str(e))
         return None
 
-    def _steps(self) -> list[str]:
-        """Cloud models, then (if all were rate-limited) a short wait and the cloud again, then local."""
-        cloud = [s for s in self.fallback_chain if self._is_groq_step(s)]
-        return cloud + ["wait_for_cloud"] + cloud + [s for s in self.fallback_chain if s not in cloud]
+    def _steps(self, messages: list[dict] | None = None) -> list[str]:
+        """Best cloud model for this request first, then the others, then (if all were rate-limited) a short
+        wait and the cloud again, then local models."""
+        groq = [s for s in self.fallback_chain if self._is_groq_step(s)]
+        extra = [f"@{n}" for n in providers.active()]
+        user = next((m["content"] for m in reversed(messages or []) if m["role"] == "user"), "")
+        size = sum(estimate_tokens(m["content"]) for m in messages or [])
+        if extra and (size > settings.GROQ_TPM * 0.7 or ("@gemini" in extra and re.search(r"[\u0D00-\u0D7F]", user))):
+            # Groq would have to clip a request this long; Gemini writes the better Malayalam
+            cloud = sorted(extra, key=lambda s: s != "@gemini") + groq
+        else:
+            # The model chosen for this request, then the other providers, then Groq's smaller models
+            cloud = groq[:1] + extra + groq[1:]
+        local = [s for s in self.fallback_chain if not self._is_groq_step(s) and "/" not in s and s != "groq_primary"]
+        return cloud + ["wait_for_cloud"] + cloud + local
 
     def _is_groq_step(self, step: str) -> bool:
+        if step.startswith("@"):
+            return True
         if not self.groq_api_key or not self.groq_api_key.strip():
             return False
         return (
@@ -438,6 +483,8 @@ class LocalLLMClient:
 
     def _resolve_model_for_step(self, step: str, target_model: str) -> str | None:
         """Resolve the specific model ID for a given fallback step."""
+        if step.startswith("@"):
+            return step
         if step == "groq_primary":
             valid_groq = [
                 "openai/gpt-oss-20b", "openai/gpt-oss-120b", "groq/compound",
@@ -513,9 +560,9 @@ class LocalLLMClient:
         cloud_tried = local_checked = False
         tried: set[str] = set()
 
-        for step in self._steps():
+        for step in self._steps(messages):
             if step == "wait_for_cloud":
-                if self.groq_api_key and not self._offline() and await self._wait_for_cloud():
+                if self.has_cloud and not self._offline() and await self._wait_for_cloud():
                     tried.clear()
                 continue
             logger.info("attempting_inference", step=step)
@@ -570,9 +617,9 @@ class LocalLLMClient:
         cloud_tried = local_checked = False
         tried: set[str] = set()
 
-        for step in self._steps():
+        for step in self._steps(messages):
             if step == "wait_for_cloud":
-                if self.groq_api_key and not self._offline() and await self._wait_for_cloud():
+                if self.has_cloud and not self._offline() and await self._wait_for_cloud():
                     tried.clear()
                 continue
             logger.info("attempting_stream_inference", step=step)
@@ -678,12 +725,14 @@ class LocalLLMClient:
         mime_type = f"image/{ext}"
         
         # 1. Attempt Groq Vision — first configured vision model that answers
-        for groq_model in ([model] if model else settings.GROQ_MODELS_VISION):
-            if not self.groq_api_key:
-                break
+        others = [f"@{n}" for n in providers.vision()]
+        for groq_model in ([model] if model else settings.GROQ_MODELS_VISION + others):
+            url, key, model_id = self._endpoint(groq_model)
+            if not key:
+                continue
             logger.info("attempting_groq_vision", model=groq_model)
             payload = {
-                "model": groq_model,
+                "model": model_id,
                 "messages": [
                     {
                         "role": "user",
@@ -701,12 +750,12 @@ class LocalLLMClient:
                 "max_tokens": max_tokens
             }
             headers = {
-                "Authorization": f"Bearer {self.groq_api_key}",
+                "Authorization": f"Bearer {key}",
                 "Content-Type": "application/json"
             }
             try:
                 async with aiohttp.ClientSession() as session:
-                    async with session.post(f"{self.groq_url}/chat/completions", json=payload, headers=headers, timeout=25) as resp:
+                    async with session.post(f"{url}/chat/completions", json=payload, headers=headers, timeout=25) as resp:
                         if resp.status == 200:
                             data = await resp.json()
                             logger.info("groq_vision_successful")

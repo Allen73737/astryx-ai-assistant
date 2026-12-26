@@ -15,3 +15,6 @@ yarn-debug.log*
 yarn-error.log*
 coverage/
 nul
+
+# Astryx private data (voice print, undo backups, recorded tasks, phone pairing) and downloaded model
+backend/data/providers.json

@@ -38,6 +38,13 @@ class Settings(BaseSettings):
     # Vision (screen-aware help): first model that answers wins
     GROQ_MODELS_VISION: list[str] = ["qwen/qwen3.8-27b", "meta-llama/llama-4-scout-17b-16e-instruct"]
 
+    # ── Other AI providers (optional) — easiest to connect in the Autopilot panel; see core/providers.py ──
+    GEMINI_API_KEY: str = ""
+    CEREBRAS_API_KEY: str = ""
+    OPENROUTER_API_KEY: str = ""
+    MISTRAL_API_KEY: str = ""
+    CUSTOM_API_KEY: str = ""
+
     # ── Agent loop ──
     # Tool rounds per request: search → read → act → verify needs several, not one
     AGENT_MAX_STEPS: int = 6

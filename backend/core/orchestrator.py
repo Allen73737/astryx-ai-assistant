@@ -407,7 +407,7 @@ class Orchestrator:
             live_block = ""
             from core.sentinel import sentinel
             from core.mcp_runner import mcp_runner
-            local_mode = not sentinel.online or not settings.GROQ_API_KEY.strip()
+            local_mode = not sentinel.online or not lm_client.has_cloud
             if not sentinel.online:
                 live_block = ("\n\nOFFLINE — there is no internet connection right now. You are running on the local "
                               "model. For anything time-sensitive, say your information may be out of date.")
