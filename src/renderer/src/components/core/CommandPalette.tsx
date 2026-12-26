@@ -17,6 +17,7 @@ interface ProtocolInfo { name: string; description: string }
 const PANELS: { id: RightTab; title: string; keywords: string }[] = [
   { id: 'personal', title: 'Personal', keywords: 'memory routines reminders mail accounts' },
   { id: 'protocols', title: 'Protocols', keywords: 'macros automation sequences' },
+  { id: 'autopilot', title: 'Autopilot', keywords: 'triggers undo phone telegram gemini providers skills voice id teach' },
   { id: 'insights', title: 'Insights', keywords: 'stats telemetry jobs local model usage dashboard' },
   { id: 'trackers', title: 'Operations', keywords: 'solver compiler decks iot finance health drone devops' },
   { id: 'diary', title: 'Diary', keywords: 'journal day summary' },

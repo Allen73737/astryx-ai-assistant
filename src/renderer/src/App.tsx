@@ -15,6 +15,7 @@ import { DictationOverlay } from '@/components/DictationOverlay'
 import { CommandPalette } from '@/components/core/CommandPalette'
 import { SentinelToasts } from '@/components/core/SentinelToasts'
 import { ApprovalDialog } from '@/components/core/ApprovalDialog'
+import { RecordingBanner } from '@/components/core/RecordingBanner'
 
 // The tool panels are large (thousands of lines, many live widgets) and closed by default,
 // so they are only downloaded/parsed the first time the drawer opens.
@@ -114,6 +115,7 @@ function App(): React.JSX.Element {
       <SentinelToasts />
       <CommandPalette />
       <ApprovalDialog />
+      <RecordingBanner />
 
       {stealthMode && (
         <div className="pointer-events-none absolute top-14 left-1/2 z-[60] -translate-x-1/2 rounded-full border border-white/15 bg-black/70 px-3 py-1 text-[11px] text-white/70">

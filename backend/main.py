@@ -216,7 +216,7 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
                 payload = msg.get("payload", {})
 
                 # These run commands and touch files without asking: this computer only
-                if (msg_type.startswith("ide_") or msg_type in ("run_tool", "feature_execute")) and \
+                if (msg_type.startswith(("ide_", "autopilot_")) or msg_type in ("run_tool", "feature_execute", "mail_send_confirm")) and \
                         (websocket.client.host if websocket.client else "") not in ("127.0.0.1", "::1", "localhost"):
                     logger.warning("remote_command_refused", type=msg_type)
                     continue
@@ -263,6 +263,18 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
                 elif msg_type == "barge_in":
                     if payload.get("audio"):
                         asyncio.create_task(voice_engine.handle_barge_in(payload["audio"], payload.get("sampleRate", 16000)))
+
+                # ── Autopilot panel (core/autopilot.py) ──
+                elif msg_type.startswith("autopilot_"):
+                    async def _autopilot(action=msg_type.removeprefix("autopilot_"), data_in=payload):
+                        from core import autopilot
+                        try:
+                            note = await autopilot.handle(action, data_in)
+                        except Exception as err:
+                            logger.error("autopilot_failed", action=action, error=str(err)[:200])
+                            note = f"That didn't work: {type(err).__name__}."
+                        await ws_manager.send_message("autopilot_data", await autopilot.snapshot(note), websocket)
+                    asyncio.create_task(_autopilot())
 
                 elif msg_type == "manual_voice_toggle":
                     asyncio.create_task(voice_engine.toggle_manual_voice())

@@ -17,7 +17,7 @@ export type OrbState = 'standby' | 'listening' | 'processing' | 'speaking' | 'ex
 
 export type ConnectionStatus = 'disconnected' | 'connecting' | 'connected' | 'error'
 
-export type RightTab = 'dialogue' | 'memory' | 'suggestions' | 'trackers' | 'news' | 'labs' | 'ide' | 'goat' | 'mcp' | 'nutrition' | 'diary' | 'personal' | 'protocols' | 'insights'
+export type RightTab = 'dialogue' | 'memory' | 'suggestions' | 'trackers' | 'news' | 'labs' | 'ide' | 'goat' | 'mcp' | 'nutrition' | 'diary' | 'personal' | 'protocols' | 'autopilot' | 'insights'
 
 /** One tool call in the agent loop, streamed live by the backend (tool_registry._run_one) */
 export interface AgentStep {

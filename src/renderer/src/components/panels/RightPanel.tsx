@@ -10,9 +10,10 @@ import { NutritionTab } from './NutritionTab'
 import { MCPServerTab } from './MCPServerTab'
 import { PersonalTab } from './PersonalTab'
 import { ProtocolsTab } from './ProtocolsTab'
+import { AutopilotTab } from './AutopilotTab'
 import { InsightsTab } from './InsightsTab'
 
-type RightTab = 'dialogue' | 'memory' | 'suggestions' | 'trackers' | 'news' | 'labs' | 'ide' | 'goat' | 'diary' | 'nutrition' | 'mcp' | 'personal' | 'protocols' | 'insights'
+type RightTab = 'dialogue' | 'memory' | 'suggestions' | 'trackers' | 'news' | 'labs' | 'ide' | 'goat' | 'diary' | 'nutrition' | 'mcp' | 'personal' | 'protocols' | 'autopilot' | 'insights'
 
 export function RightPanel(): React.JSX.Element {
   const activeTab = useJarvisStore((s) => s.activeTab)
@@ -22,6 +23,7 @@ export function RightPanel(): React.JSX.Element {
   const tabs: { id: RightTab; label: string }[] = [
     { id: 'personal', label: 'Personal' },
     { id: 'protocols', label: 'Protocols' },
+    { id: 'autopilot', label: 'Autopilot' },
     { id: 'insights', label: 'Insights' },
     { id: 'trackers', label: 'Operations' },
     { id: 'diary', label: 'Diary' },
@@ -84,6 +86,7 @@ export function RightPanel(): React.JSX.Element {
           >
             {activeTab === 'personal' && <PersonalTab />}
             {activeTab === 'protocols' && <ProtocolsTab />}
+            {activeTab === 'autopilot' && <AutopilotTab />}
             {activeTab === 'insights' && <InsightsTab />}
             {activeTab === 'trackers' && <TrackersTab />}
             {activeTab === 'diary' && <MemoryDiaryTab />}
