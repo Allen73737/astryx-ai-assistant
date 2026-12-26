@@ -94,6 +94,7 @@ class Approvals:
         if tag in self.session_allowed and tag not in NEVER_REMEMBER:
             return True
         from core.context import source
+        from core.voice_id import voice_id
         from api.websockets import ws_manager
         from core.voice_engine import voice_engine
         rid = uuid.uuid4().hex[:8]
@@ -105,7 +106,8 @@ class Approvals:
         await ws_manager.broadcast_typed("approval_request", item)
         await ws_manager.broadcast_typed("routine_fired", {"title": "Astryx needs your approval", "body": reason})
         if voice_engine._in_conversation:
-            asyncio.create_task(voice_engine.speak(f"I need your okay first: {reason}. Shall I go ahead?"))
+            how = "To agree, say: yes Astryx, go ahead and do it." if voice_id.enrolled else "Shall I go ahead?"
+            asyncio.create_task(voice_engine.speak(f"I need your okay first: {reason}. {how}"))
         try:
             return await asyncio.wait_for(asyncio.shield(fut), timeout=PHONE_TIMEOUT_S if source.get() == "phone" else TIMEOUT_S)
         except asyncio.TimeoutError:

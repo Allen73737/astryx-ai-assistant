@@ -273,7 +273,7 @@ class Orchestrator:
             direct_reply = await macros.stop()
         elif not macros.recording and (watch := _WATCH_RE.search(intent)):
             direct_reply = await macros.start(watch.group(1) or "")
-        elif mail_client.pending_draft and SEND_CONFIRM_RE.search(message):
+        elif can_approve and mail_client.pending_draft and SEND_CONFIRM_RE.search(message):
             direct_reply = await mail_client.send_pending()      # only a user message can send mail
         elif mail_client.pending_draft and SEND_CANCEL_RE.search(message):
             direct_reply = mail_client.cancel_pending()

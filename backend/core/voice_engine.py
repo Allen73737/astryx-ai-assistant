@@ -454,6 +454,10 @@ class VoiceEngine:
     # ─── Handle voice command from browser ──────────────────────
     async def handle_voice_command(self, audio_b64: str, sample_rate: int = 16000):
         """Called when browser sends a complete utterance during conversation mode."""
+        from core.voice_id import voice_id
+        if voice_id.enrolling:
+            await self._teach_voice(audio_b64, sample_rate)
+            return
         if not self._in_conversation:
             # The renderer still thinks we're in conversation; treat it as a wake-mode segment
             await self.handle_audio_chunk(audio_b64, sample_rate)
@@ -481,6 +485,17 @@ class VoiceEngine:
             return  # we started speaking meanwhile (e.g. a previous command answered)
 
         await self._run_command(command_text, raw_audio, sample_rate)
+
+    async def _teach_voice(self, audio_b64: str, sample_rate: int) -> None:
+        from core.voice_id import voice_id
+        if self._audio_blocked():
+            return
+        note = await voice_id.add_sample(base64.b64decode(audio_b64), sample_rate)
+        await ws_manager.broadcast_typed("voice_id_status", voice_id.status(note))
+        if not voice_id.enrolling:
+            self._in_conversation = False
+            await ws_manager.broadcast_typed("conversation_ended", {})
+            await self.speak(note)
 
     # ─── Talking over Astryx ────────────────────────────────────
     async def interrupt_speech(self) -> None:
@@ -529,6 +544,19 @@ class VoiceEngine:
     async def _run_command(self, command_text: str, raw_audio: bytes, sample_rate: int) -> None:
         logger.info("command_recognized", text=command_text)
 
+        # A spoken "yes" to something risky must be in the owner's voice (once it has been taught)
+        from core.approvals import approvals, YES_RE
+        from core.mail_client import mail_client
+        from core.voice_id import voice_id
+        owner = True
+        if voice_id.enrolled and (approvals.pending or mail_client.pending_draft):
+            owner = await voice_id.matches(raw_audio, sample_rate)
+            if not owner and approvals.pending and YES_RE.search(command_text):
+                await ws_manager.broadcast_typed("voice_transcription", {"text": command_text})
+                await self.speak("I couldn't confirm that was your voice. Say a full sentence, like: yes Astryx, go ahead and do it. "
+                                 "Or use the button on screen.")
+                return
+
         # Presentation slide navigation (next / previous / end)
         from core.presentation_controller import presentation_controller
         handled, slide_msg = presentation_controller.try_handle_command(command_text)
@@ -556,7 +584,7 @@ class VoiceEngine:
 
         await ws_manager.broadcast_typed("voice_transcription", {"text": command_text})
         from core.orchestrator import orchestrator
-        await orchestrator.handle_message(command_text, spoken=True)
+        await orchestrator.handle_message(command_text, spoken=True, can_approve=owner)
 
     # ─── Handle conversation silence from browser ───────────────
     async def handle_silence_timeout(self):
