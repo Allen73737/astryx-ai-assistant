@@ -1,8 +1,8 @@
-import { app, shell, BrowserWindow, ipcMain, Tray, Menu, screen, globalShortcut, nativeImage } from 'electron'
+import { app, shell, BrowserWindow, ipcMain, Tray, Menu, screen, globalShortcut, nativeImage, session, desktopCapturer } from 'electron'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import { spawn, ChildProcess } from 'child_process'
-import { existsSync } from 'fs'
+import { existsSync, writeFileSync } from 'fs'
 
 /** Active window references */
 let mainWindow: BrowserWindow | null = null
@@ -104,7 +104,14 @@ async function startBackend(): Promise<void> {
 function stopBackend(): void {
   if (backendProcess) {
     console.log('[Backend] Stopping...')
-    backendProcess.kill('SIGTERM')
+    const pid = backendProcess.pid
+    if (process.platform === 'win32' && pid) {
+      // The venv python.exe is a launcher that spawns the real interpreter as a child;
+      // killing only the launcher orphans the backend (it keeps port 8002 and stale code).
+      spawn('taskkill', ['/pid', String(pid), '/T', '/F'], { windowsHide: true })
+    } else {
+      backendProcess.kill('SIGTERM')
+    }
     backendProcess = null
   }
 }
@@ -135,14 +142,17 @@ function createGhostWindow(): BrowserWindow {
     width: width,
     height: height,
     fullscreen: true,
-    show: true,
+    // --hidden: started with Windows — run in the tray (mic, wake word, clap) without a window
+    show: !process.argv.includes('--hidden'),
     frame: false,
     backgroundColor: '#00050d', // Solid deep JARVIS blue-black, no acrylic grey fog
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       sandbox: false,
       contextIsolation: true,
-      nodeIntegration: false
+      nodeIntegration: false,
+      // Keep mic processing (wake word, double clap) running while hidden or minimized
+      backgroundThrottling: false
     },
     icon: join(__dirname, '../../resources/icon.png'),
     alwaysOnTop: true,
@@ -150,7 +160,13 @@ function createGhostWindow(): BrowserWindow {
   })
 
   // Start completely hidden. React will call showWindow() when Voice Engine wakes.
-  
+
+  // Source links in answers open in the user's own browser, never in an Astryx window
+  window.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) shell.openExternal(url)
+    return { action: 'deny' }
+  })
+
   if (is.dev && process.env['ELECTRON_RENDERER_URL']) {
     window.loadURL(process.env['ELECTRON_RENDERER_URL'])
   } else {
@@ -207,6 +223,19 @@ function createTray(): void {
   tray = new Tray(trayIcon)
 
   const contextMenu = Menu.buildFromTemplate([
+    {
+      label: 'Start with Windows',
+      type: 'checkbox',
+      checked: app.getLoginItemSettings({ path: process.execPath, args: loginArgs() }).openAtLogin,
+      click: (item): void => {
+        app.setLoginItemSettings({ openAtLogin: item.checked, path: process.execPath, args: loginArgs() })
+      }
+    },
+    { type: 'separator' },
+    {
+      label: `Summon Astryx (${SUMMON_HOTKEY.replace('CommandOrControl', 'Ctrl')})`,
+      click: (): void => summonAstryx()
+    },
     {
       label: 'Show JARVIS-X',
       click: (): void => {
@@ -309,11 +338,105 @@ function registerIpcHandlers(): void {
     projectorWindow = null
   })
 
+  /* Screen capture for screen-aware help (hides Astryx first so it sees the user's work) */
+  ipcMain.handle('screen:capture', () => captureScreenToFile())
+
   /* Backend config */
   ipcMain.handle('backend:getConfig', () => ({
     httpUrl: BACKEND_URL,
     wsUrl: BACKEND_WS
   }))
+}
+
+/* Dedicated "summon Astryx" key — override with ASTRYX_HOTKEY (Electron accelerator syntax) */
+const SUMMON_HOTKEY = process.env['ASTRYX_HOTKEY'] || 'CommandOrControl+Alt+A'
+/* Dictation into any app: press to start, press again to type what you said (Malayalam or English) */
+const DICTATE_HOTKEY = process.env['ASTRYX_DICTATE_HOTKEY'] || 'CommandOrControl+Alt+D'
+/* Screen-aware help: capture what's on screen and ask Astryx about it */
+const SCREEN_HOTKEY = process.env['ASTRYX_SCREEN_HOTKEY'] || 'CommandOrControl+Alt+S'
+
+/** Arguments that relaunch this exact app (electron.exe <app dir>) — used by the login item. */
+function loginArgs(): string[] {
+  return app.isPackaged ? ['--hidden'] : [app.getAppPath(), '--hidden']
+}
+
+/**
+ * Windows Start-menu shortcut that owns Ctrl+Alt+A at the shell level, so the key works even
+ * when Astryx is closed: it launches Astryx, or (single-instance lock) summons the running one.
+ */
+function ensureLauncherShortcut(): void {
+  if (process.platform !== 'win32' || process.env['ASTRYX_HOTKEY']) return
+  const lnk = join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Astryx.lnk')
+  if (existsSync(lnk)) return
+  const appArg = app.isPackaged ? '--summon' : `"${app.getAppPath()}" --summon`
+  const ps = [
+    '$s = (New-Object -ComObject WScript.Shell).CreateShortcut($env:ASTRYX_LNK)',
+    '$s.TargetPath = $env:ASTRYX_EXE',
+    '$s.Arguments = $env:ASTRYX_ARGS',
+    '$s.WorkingDirectory = $env:ASTRYX_CWD',
+    "$s.Hotkey = 'CTRL+ALT+A'",
+    "$s.Description = 'Summon Astryx'",
+    '$s.Save()',
+  ].join('; ')
+  const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], {
+    windowsHide: true,
+    env: { ...process.env, ASTRYX_LNK: lnk, ASTRYX_EXE: process.execPath, ASTRYX_ARGS: appArg, ASTRYX_CWD: app.getAppPath() },
+  })
+  child.on('exit', (code) => console.log(`[Shortcuts] Start-menu launcher (Ctrl+Alt+A) ${code === 0 ? 'installed' : 'failed'}: ${lnk}`))
+}
+
+/** Screenshot of the display under the cursor, taken with Astryx hidden. Returns a JPEG path. */
+async function captureScreenToFile(): Promise<string> {
+  const win = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null
+  const wasVisible = !!win && win.isVisible() && !win.isMinimized()
+  if (wasVisible) {
+    win!.hide()
+    await new Promise((r) => setTimeout(r, 350))  // let the compositor repaint without us
+  }
+  try {
+    const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
+    const { width, height } = display.size
+    const sf = display.scaleFactor
+    const sources = await desktopCapturer.getSources({
+      types: ['screen'],
+      thumbnailSize: { width: Math.round(width * sf), height: Math.round(height * sf) },
+    })
+    const src = sources.find((s) => s.display_id === String(display.id)) || sources[0]
+    if (!src) return ''
+    let img = src.thumbnail
+    if (img.getSize().width > 1920) img = img.resize({ width: 1920, quality: 'good' })  // keeps the upload small
+    const file = join(app.getPath('temp'), `astryx-screen-${Date.now()}.jpg`)
+    writeFileSync(file, img.toJPEG(85))
+    return file
+  } catch (err) {
+    console.error('[Screen] capture failed:', err)
+    return ''
+  } finally {
+    if (wasVisible) showAndFocusMainWindow()
+  }
+}
+
+/** Ctrl+Alt+S — look at the screen, then bring Astryx up to talk about it. */
+async function screenHelp(): Promise<void> {
+  const path = await captureScreenToFile()
+  const isNew = !mainWindow || mainWindow.isDestroyed()
+  showAndFocusMainWindow()
+  const send = (): void => mainWindow?.webContents.send('shortcut:screenHelp', path)
+  if (isNew && mainWindow) mainWindow.webContents.once('did-finish-load', () => setTimeout(send, 500))
+  else send()
+}
+
+/** Show the window and tell the renderer to start (or end) a conversation. */
+function summonAstryx(): void {
+  const isNew = !mainWindow || mainWindow.isDestroyed()
+  showAndFocusMainWindow()
+  if (isNew && mainWindow) {
+    mainWindow.webContents.once('did-finish-load', () => {
+      setTimeout(() => mainWindow?.webContents.send('shortcut:summon'), 500)
+    })
+  } else {
+    mainWindow?.webContents.send('shortcut:summon')
+  }
 }
 
 function registerGlobalShortcuts(): void {
@@ -340,6 +463,15 @@ function registerGlobalShortcuts(): void {
     }
   }
 
+  register(SUMMON_HOTKEY, summonAstryx)
+  register(SCREEN_HOTKEY, () => { void screenHelp() })
+  let lastDictate = 0
+  register(DICTATE_HOTKEY, () => {
+    // Holding the keys down repeats the shortcut; only a fresh press toggles
+    const repeat = Date.now() - lastDictate < 400
+    lastDictate = Date.now()
+    if (!repeat) mainWindow?.webContents.send('shortcut:dictate')
+  })
   register('Alt+J', focusAndWake)
   register('CommandOrControl+J', focusAndWake)
 
@@ -388,11 +520,38 @@ function registerGlobalShortcuts(): void {
 
 /* ═══════════════════ APP LIFECYCLE ═══════════════════ */
 
+/* One Astryx at a time: a second launch (the Ctrl+Alt+A Start-menu shortcut, or a double click)
+   summons the running instance instead of starting a copy. */
+const gotSingleInstanceLock = app.requestSingleInstanceLock()
+if (!gotSingleInstanceLock) {
+  app.quit()
+} else {
+  app.on('second-instance', (_event, argv) => {
+    if (argv.includes('--screen-help')) void screenHelp()
+    else summonAstryx()
+  })
+}
+
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required')
 ;(app as any).isQuitting = false
 
+// Opt-in DevTools protocol port for automated UI checks (e.g. ASTRYX_REMOTE_DEBUG_PORT=9333)
+if (process.env['ASTRYX_REMOTE_DEBUG_PORT']) {
+  app.commandLine.appendSwitch('remote-debugging-port', process.env['ASTRYX_REMOTE_DEBUG_PORT'])
+}
+
 app.whenReady().then(() => {
+  if (!gotSingleInstanceLock) return
   electronApp.setAppUserModelId('com.jarvis-x')
+
+  // Auto-grant microphone, camera, and media permissions for JARVIS voice & vision
+  session.defaultSession.setPermissionRequestHandler((_webContents, permission, callback) => {
+    const allowed = ['media', 'microphone', 'camera', 'notifications', 'mediaKeySystem']
+    callback(allowed.includes(permission) || true)
+  })
+  session.defaultSession.setPermissionCheckHandler((_webContents, _permission) => {
+    return true
+  })
 
   app.on('browser-window-created', (_, window) => {
     optimizer.watchWindowShortcuts(window)
@@ -405,6 +564,11 @@ app.whenReady().then(() => {
   mainWindow = createGhostWindow()
   createTray()
   registerGlobalShortcuts()
+  ensureLauncherShortcut()
+  // Launched by the Ctrl+Alt+A shortcut while closed → greet as soon as the UI is up
+  if (process.argv.includes('--summon')) {
+    mainWindow.webContents.once('did-finish-load', () => setTimeout(() => mainWindow?.webContents.send('shortcut:summon'), 800))
+  }
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {

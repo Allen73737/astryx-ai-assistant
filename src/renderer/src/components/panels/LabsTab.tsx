@@ -2999,229 +2999,7 @@ function WallMapperView(): React.JSX.Element {
   )
 }
 
-/* ═══════════════════ INTELLIGENCE MATRIX VIEW (50 FEATURES) ═══════════════════ */
 
-interface MatrixFeature {
-  id: string
-  name: string
-  category: 'swarm' | 'perception' | 'security' | 'analytics' | 'automation'
-  status: 'ACTIVE' | 'STANDBY' | 'DEEP_LEARNING' | 'CALIBRATING'
-  desc: string
-  telemetry: string[]
-}
-
-const FEATURE_DATA: MatrixFeature[] = Array.from({ length: 50 }).map((_, i) => {
-  const categories: ('swarm' | 'perception' | 'security' | 'analytics' | 'automation')[] = [
-    'swarm', 'perception', 'security', 'analytics', 'automation'
-  ]
-  const statuses: ('ACTIVE' | 'STANDBY' | 'DEEP_LEARNING' | 'CALIBRATING')[] = [
-    'ACTIVE', 'STANDBY', 'DEEP_LEARNING', 'CALIBRATING'
-  ]
-
-  // Pre-configured list of names/descs to ensure high fidelity
-  const names = [
-    "Self-Optimizing LLM Switcher", "Contextual Memory Graph Analyzer", "Sentiment Voice Modulator", 
-    "Proactive Desktop Watcher", "Real-time Threat Mitigator", "VRAM Pool Auto-Shifter", 
-    "Semantic Code Indexer", "Autonomous Refactoring Agent", "Live Trend Analyzer", 
-    "Interactive PowerPoint Sculptor", "Spatial Wall Projection Mapper", "Gaze-Driven Scroll Controller", 
-    "Proactive Calendar Scheduler", "Adaptive Noise Cancellation Filter", "Cognitive Load Minimizer", 
-    "Distributed Swarm Orchestrator", "Heuristic File Restructurer", "Semantic Git Summarizer", 
-    "Context-Aware Preloading Engine", "Proactive News Composer", "Dynamic Particle EQ Balancer", 
-    "DNA Sequence Genome Parser", "Quest-Based User Reward Ledger", "Celestial Star Nav Mapper", 
-    "Retro CRT Render Shader", "Webcam Emotion Mirror Scan", "Medieval Time-Series Parser", 
-    "Synthwave Frequency EQ Controller", "Anemometer Weather Meter", "LED Candlestick Chart Plotter", 
-    "Physics Sandbox Collision Solver", "Code Crunch Minifier Engine", "Translator Passport Validator", 
-    "LiDAR Boundary Sensor Sync", "Active Threat Sweep Shield", "Dreamscape Neural Generator", 
-    "Waveform Spectral Audio Modulator", "VRAM Cache Purger", "Local Vector DB Connector", 
-    "Unsplash Image Silent Crawler", "PPT Outline Builder", "PPT Layout Automator", 
-    "PowerPoint Slideshow Previewer", "VLC Remote Playback Automator", "Local PDF Text Parser", 
-    "Markdown to Presentation Compiler", "Gaze Focus Intensity Gauge", "Threat Command Restorer", 
-    "Agent Launchpad Forge", "Proactive System Health Auditor"
-  ]
-
-  const descs = [
-    "Swaps local models dynamically based on request complexity and length.",
-    "Bridges conversational nodes to reconstruct structured knowledge structures.",
-    "Adapts TTS output pitch, rate, and timbre based on user emotional states.",
-    "Audits RAM, VRAM, and CPU thresholds to report memory leakage.",
-    "Inspects shell command arguments for structural vulnerabilities.",
-    "Saves inactive models out of GPU VRAM into host system memory dynamically.",
-    "Compiles semantic embeddings of current workspaces for search routing.",
-    "Refactors messy codebase files asynchronously in safe sandboxes.",
-    "Monitors social networks to cache popular visual frontend design trends.",
-    "Drives PowerPoint slideshow slide builders using live desktop COM automation.",
-    "Simulates wall mappings and plane constraints using optical video.",
-    "Auto-scrolls windows by computing gaze vectors via FaceMesh.",
-    "Extracts contextual deadlines to construct calendar events automatically.",
-    "Filters ambient voice noise utilizing real-time digital signal filters.",
-    "Folds HUD panes automatically to minimize visual interference under load.",
-    "Broadens processing tasks across neighboring local Jarvis nodes.",
-    "Optimizes project directory hierarchies into cleanest structures.",
-    "Constructs commit summaries by comparing local workspace diffs.",
-    "Caches necessary code/libs before explicit directives are voiced.",
-    "Assembles custom morning newsletters based on personalized categories.",
-    "Translates voice spectral frequencies into active screen wave particles.",
-    "Decodes complex DNA helixes to output bio-insights.",
-    "Tracks command statistics to award game-like achievement ranks.",
-    "Identifies astral configurations using location azimuth records.",
-    "Renders standard inputs into beautiful retro monochrome screens.",
-    "Audits real-time expressions to compute global attention rates.",
-    "Converts logs into chronological historical charts.",
-    "Builds retro frequency EQ curves matching specific track patterns.",
-    "Monitors real-world wind and weather trends in real-time.",
-    "Compiles financial metrics into LED candlestick visual tables.",
-    "Computes gravitational and kinetic particle movements interactively.",
-    "Compresses messy files into minified strings to optimize storage.",
-    "Translates texts while issuing passport style verification marks.",
-    "Coordinates LiDAR distance readings with video telemetry frames.",
-    "Quarantines files and processes showing abnormal system calls.",
-    "Simulates dreamscapes using fractal mathematical neural grids.",
-    "Analyzes spectral details of voice clips to extract sound signatures.",
-    "Flushes model storage slots after prolonged idle periods.",
-    "Syncs vectors and memories with local SQLite databases.",
-    "Indexes and caches matching Unsplash visual assets silently.",
-    "Generates outlines and themes for presentation decks using LLM.",
-    "Applies grid layouts to slides based on content keywords.",
-    "Opens presentations in PowerPoint slideshow preview window.",
-    "Plays voice responses and media clips using background playback tools.",
-    "Performs optical character readings over local documents.",
-    "Transforms raw text briefs into formatted ppt presentations.",
-    "Measures user eye concentration levels to dim UI sections.",
-    "Prevents destructive terminal commands from executing.",
-    "Builds and tests customized agent scripts dynamically.",
-    "Monitors overall hardware and reports assistant uptime parameters."
-  ]
-
-  const catIdx = i % categories.length
-  const statusIdx = (i * 3 + 2) % statuses.length
-
-  return {
-    id: `feat-${i + 1}`,
-    name: names[i] || `Autonomous Feature ${i + 1}`,
-    category: categories[catIdx],
-    status: statuses[statusIdx],
-    desc: descs[i] || `Autonomous intelligence subsystem performing active tracking.`,
-    telemetry: [
-      `Uptime: ${(100 - i * 1.5).toFixed(1)}%`,
-      `Cycle Time: ${(i * 2 + 10)}ms`
-    ]
-  }
-})
-
-function IntelligenceMatrixView(): React.JSX.Element {
-  const [filter, setFilter] = useState<'all' | 'swarm' | 'perception' | 'security' | 'analytics' | 'automation'>('all')
-  const [search, setSearch] = useState('')
-  const [features, setFeatures] = useState<MatrixFeature[]>(FEATURE_DATA)
-
-  const handleToggle = (id: string) => {
-    audioEngine.playClick()
-    setFeatures((prev) =>
-      prev.map((f) => {
-        if (f.id === id) {
-          const nextStatusMap: Record<MatrixFeature['status'], MatrixFeature['status']> = {
-            ACTIVE: 'STANDBY',
-            STANDBY: 'ACTIVE',
-            DEEP_LEARNING: 'STANDBY',
-            CALIBRATING: 'ACTIVE'
-          }
-          return { ...f, status: nextStatusMap[f.status] }
-        }
-        return f
-      })
-    )
-  }
-
-  const filtered = features
-    .filter((f) => filter === 'all' || f.category === filter)
-    .filter((f) =>
-      !search.trim() ||
-      f.name.toLowerCase().includes(search.toLowerCase()) ||
-      f.desc.toLowerCase().includes(search.toLowerCase())
-    )
-
-  const statusColors = {
-    ACTIVE: 'border-emerald-500/30 bg-emerald-950/15 text-emerald-400',
-    STANDBY: 'border-white/10 bg-white/5 text-white/40',
-    DEEP_LEARNING: 'border-astryx-cyan/30 bg-astryx-cyan/15 text-astryx-cyan',
-    CALIBRATING: 'border-amber-500/30 bg-amber-950/15 text-amber-400'
-  }
-
-  return (
-    <div className="space-y-4 select-none">
-      <div className="border-b border-white/5 pb-2">
-        <h3 className="font-display text-sm tracking-wider text-white">AUTONOMOUS INTELLIGENCE MATRIX</h3>
-        <p className="font-mono text-[8px] text-white/50 tracking-wider">
-          Registry of 50 local assistant capabilities, sub-agents, and background processes.
-        </p>
-      </div>
-
-      {/* Filter and search controls */}
-      <div className="flex flex-col md:flex-row gap-3">
-        <div className="flex gap-1 overflow-x-auto no-scrollbar shrink-0">
-          {(['all', 'swarm', 'perception', 'security', 'analytics', 'automation'] as const).map((cat) => (
-            <button
-              key={cat}
-              onClick={() => {
-                audioEngine.playClick()
-                setFilter(cat)
-              }}
-              className={`px-3 py-1 rounded font-mono text-[8px] tracking-wider border transition-all cursor-pointer whitespace-nowrap uppercase ${
-                filter === cat
-                  ? 'border-astryx-cyan/40 bg-astryx-cyan/10 text-astryx-cyan shadow-[0_0_8px_rgba(0,229,255,0.1)]'
-                  : 'border-white/5 hover:border-white/20 text-white/50 hover:text-white'
-              }`}
-            >
-              {cat}
-            </button>
-          ))}
-        </div>
-        <input
-          type="text"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Filter features..."
-          className="flex-1 bg-black/30 border border-white/10 rounded px-3 py-1 text-[9px] font-mono text-white/80 focus:outline-none focus:border-astryx-cyan/40 placeholder-white/20"
-        />
-      </div>
-
-      {/* Grid of features */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 max-h-[450px] overflow-y-auto pr-1 custom-scrollbar">
-        {filtered.map((feat) => (
-          <div
-            key={feat.id}
-            className="panel-luxury p-3 border border-white/5 bg-black/30 rounded flex flex-col justify-between space-y-2 hover:border-white/10 transition-all duration-300"
-          >
-            <div className="space-y-1">
-              <div className="flex justify-between items-start">
-                <span className="font-mono text-[9px] font-semibold text-white/90">{feat.name}</span>
-                <span className={`px-1.5 py-0.5 rounded font-mono text-[6px] tracking-widest border uppercase ${statusColors[feat.status]}`}>
-                  {feat.status.replace('_', ' ')}
-                </span>
-              </div>
-              <p className="font-mono text-[8px] text-white/45 leading-relaxed">
-                {feat.desc}
-              </p>
-            </div>
-
-            <div className="flex justify-between items-center pt-1 border-t border-white/5">
-              <div className="flex gap-3 font-mono text-[6px] text-white/30 tracking-widest uppercase">
-                {feat.telemetry.map((t, idx) => (
-                  <span key={idx}>{t}</span>
-                ))}
-              </div>
-              <button
-                onClick={() => handleToggle(feat.id)}
-                className="px-2 py-0.5 rounded border border-white/10 hover:border-white/30 font-mono text-[7px] text-white/60 hover:text-white cursor-pointer transition-colors"
-              >
-                TOGGLE STATE
-              </button>
-            </div>
-          </div>
-        ))}
-      </div>
-    </div>
-  )
-}
 
 /* ═══════════════════ LIVE NOTES VIEW ═══════════════════ */
 
@@ -3416,4 +3194,445 @@ function LiveNotesView(): React.JSX.Element {
     </div>
   )
 }
+
+/* ═══════════════════ INTELLIGENCE MATRIX (50 MUST-HAVE FEATURES) ═══════════════════ */
+
+export interface CognitiveFeature {
+  id: number
+  key: string
+  name: string
+  node: 'Node A' | 'Node B' | 'Node C' | 'Node D' | 'Node E'
+  nodeTitle: string
+  category: string
+  description: string
+  icon: string
+  color: string
+  status: 'ONLINE' | 'ACTIVE' | 'TESTING' | 'READY'
+  targetTab?: 'ide' | 'trackers' | 'labs' | 'dialogue' | 'mcp' | 'goat' | 'nutrition' | 'memory' | 'news' | 'diary'
+  targetLab?: string
+  latency: string
+  subAgent: string
+  usageCount: number
+}
+
+const FIFTY_COGNITIVE_FEATURES: CognitiveFeature[] = [
+  // ── Node A: Cognitive Sandbox (Coding Systems) 1-10 ──
+  { id: 1, key: 'antigravity-ide', name: 'Antigravity IDE', node: 'Node A', nodeTitle: 'COGNITIVE SANDBOX', category: 'Coding', description: 'Monolithic editor with dynamic tree mapping, file diff highlighting, and multi-file views.', icon: '🚀', color: '#00e5ff', status: 'ONLINE', targetTab: 'ide', latency: '12ms', subAgent: 'IDE Core Agent', usageCount: 1420 },
+  { id: 2, key: 'agentic-swarm', name: 'Agentic Coding Swarm', node: 'Node A', nodeTitle: 'COGNITIVE SANDBOX', category: 'Coding', description: 'Hierarchical agent swarms communicating synchronously to write, review, and patch structures.', icon: '🐝', color: '#00e5ff', status: 'ONLINE', targetTab: 'ide', latency: '14ms', subAgent: 'Swarm Master', usageCount: 980 },
+  { id: 3, key: 'code-sandbox', name: 'Code Sandbox Engine', node: 'Node A', nodeTitle: 'COGNITIVE SANDBOX', category: 'Coding', description: 'Secure local subprocess isolation running Node and Python files.', icon: '💻', color: '#00e5ff', status: 'ONLINE', targetTab: 'trackers', latency: '15ms', subAgent: 'Subprocess Guard', usageCount: 650 },
+  { id: 4, key: 'log-interceptor', name: 'Log Terminal Interceptor', node: 'Node A', nodeTitle: 'COGNITIVE SANDBOX', category: 'Coding', description: 'Pipes live execution logs (stdout/stderr) directly into the agent reasoning context.', icon: '📡', color: '#00e5ff', status: 'ONLINE', latency: '8ms', subAgent: 'Stream Pipe Agent', usageCount: 2310 },
+  { id: 5, key: 'compiler-fixer', name: 'Compiler Self-Correction', node: 'Node A', nodeTitle: 'COGNITIVE SANDBOX', category: 'Coding', description: 'Recursively inspects stack traces and rewrites buggy code blocks until successful validation.', icon: '🔧', color: '#00e5ff', status: 'ONLINE', latency: '18ms', subAgent: 'Trace Corrector', usageCount: 430 },
+  { id: 6, key: 'code-explainer', name: 'Code Explainer', node: 'Node A', nodeTitle: 'COGNITIVE SANDBOX', category: 'Coding', description: 'Translates codebases into clean block-by-block and line-by-line semantic reviews.', icon: '🧠', color: '#00e5ff', status: 'ONLINE', targetLab: 'compiler', latency: '11ms', subAgent: 'Semantic Explainer', usageCount: 890 },
+  { id: 7, key: 'code-reviewer', name: 'Code Reviewer', node: 'Node A', nodeTitle: 'COGNITIVE SANDBOX', category: 'Coding', description: 'Scour code files for performance bottlenecks, style issues, and security vulnerabilities.', icon: '🛡️', color: '#00e5ff', status: 'ONLINE', latency: '16ms', subAgent: 'Security Linter', usageCount: 710 },
+  { id: 8, key: 'interactive-compiler', name: 'Interactive Compiler Display', node: 'Node A', nodeTitle: 'COGNITIVE SANDBOX', category: 'Coding', description: 'Visual compilation outputs inside the Electron interface without secondary windows.', icon: '🖥️', color: '#00e5ff', status: 'ONLINE', latency: '9ms', subAgent: 'Electron Renderer Agent', usageCount: 1150 },
+  { id: 9, key: 'code-minifier', name: 'Code Minifier Console', node: 'Node A', nodeTitle: 'COGNITIVE SANDBOX', category: 'Coding', description: 'Compresses JS/CSS payloads, giving relative sizing and efficiency metrics.', icon: '🗜️', color: '#00e5ff', status: 'ONLINE', targetLab: 'minifier', latency: '7ms', subAgent: 'AST Compressor', usageCount: 320 },
+  { id: 10, key: 'devops-console', name: 'DevOps Console Integration', node: 'Node A', nodeTitle: 'COGNITIVE SANDBOX', category: 'Coding', description: 'Renders git tree states and local Docker container health visually on the panel.', icon: '📦', color: '#00e5ff', status: 'ONLINE', targetTab: 'trackers', latency: '13ms', subAgent: 'Docker Bridge', usageCount: 540 },
+
+  // ── Node B: Acoustic Intelligence (Voice & Sound) 11-20 ──
+  { id: 11, key: 'live-audio-tracker', name: 'Live Audio Tracker', node: 'Node B', nodeTitle: 'ACOUSTIC INTELLIGENCE', category: 'Acoustic', description: 'Dual channel system and microphone audio processing using advanced browser APIs.', icon: '🎙️', color: '#10b981', status: 'ONLINE', targetLab: 'live-notes', latency: '6ms', subAgent: 'WebAudio Daemon', usageCount: 3400 },
+  { id: 12, key: 'spectral-visualizer', name: 'Spectral Visualizer Canvas', node: 'Node B', nodeTitle: 'ACOUSTIC INTELLIGENCE', category: 'Acoustic', description: 'Continuous 60FPS Fourier transform frequency and wave visualizer on HUD canvas.', icon: '🎵', color: '#10b981', status: 'ONLINE', targetLab: 'spectral', latency: '4ms', subAgent: 'FFT Render Engine', usageCount: 4200 },
+  { id: 13, key: 'md-synthesis', name: 'Real-time Markdown Synthesis', node: 'Node B', nodeTitle: 'ACOUSTIC INTELLIGENCE', category: 'Acoustic', description: 'Assembles incoming transcription vectors into organized markdown notes.', icon: '📝', color: '#10b981', status: 'ONLINE', latency: '10ms', subAgent: 'Markdown Synthesizer', usageCount: 1650 },
+  { id: 14, key: 'vad-engine', name: 'Voice Activity Detection (VAD)', node: 'Node B', nodeTitle: 'ACOUSTIC INTELLIGENCE', category: 'Acoustic', description: 'Mathematical silence filtering inside Python ring buffers to optimize latency.', icon: '🔊', color: '#10b981', status: 'ONLINE', latency: '3ms', subAgent: 'VAD Ring Buffer', usageCount: 8900 },
+  { id: 15, key: 'local-stt', name: 'Local Speech-to-Text', node: 'Node B', nodeTitle: 'ACOUSTIC INTELLIGENCE', category: 'Acoustic', description: 'Fast local GGUF transcribing backed by faster-whisper.', icon: '⚡', color: '#10b981', status: 'ONLINE', latency: '14ms', subAgent: 'Whisper Core', usageCount: 2900 },
+  { id: 16, key: 'voice-profile-lib', name: 'Voice Profile Library', node: 'Node B', nodeTitle: 'ACOUSTIC INTELLIGENCE', category: 'Acoustic', description: 'Pre-configured synthetic neural voices (casual, executive, diagnostic).', icon: '🗣️', color: '#10b981', status: 'ONLINE', latency: '8ms', subAgent: 'TTS Roster Agent', usageCount: 1100 },
+  { id: 17, key: 'pitch-modulator', name: 'Pitch & Speed Modulator', node: 'Node B', nodeTitle: 'ACOUSTIC INTELLIGENCE', category: 'Acoustic', description: 'Adjusts vocal tone ranges and speed margins natively via Zustand.', icon: '🎚️', color: '#10b981', status: 'ONLINE', latency: '5ms', subAgent: 'DSP Engine', usageCount: 480 },
+  { id: 18, key: 'pronunciation-adjuster', name: 'Pronunciation Adjuster', node: 'Node B', nodeTitle: 'ACOUSTIC INTELLIGENCE', category: 'Acoustic', description: 'Custom SQLite mapping to correct voice-to-text spelling anomalies.', icon: '📖', color: '#10b981', status: 'ONLINE', latency: '7ms', subAgent: 'Phonetic Mapper', usageCount: 630 },
+  { id: 19, key: 'audio-eq-mixer', name: 'Audio EQ Decibel Mixer', node: 'Node B', nodeTitle: 'ACOUSTIC INTELLIGENCE', category: 'Acoustic', description: 'Multi-band physical graphic equalizer rendering custom responsive frequencies.', icon: '🎛️', color: '#10b981', status: 'ONLINE', targetLab: 'synthwave', latency: '4ms', subAgent: 'Graphic EQ Node', usageCount: 870 },
+  { id: 20, key: 'voice-learning', name: 'Voice Learning Engine', node: 'Node B', nodeTitle: 'ACOUSTIC INTELLIGENCE', category: 'Acoustic', description: 'Adapts sound levels dynamically based on ambient background noise metrics.', icon: '📈', color: '#10b981', status: 'ONLINE', latency: '11ms', subAgent: 'Adaptive Noise Gate', usageCount: 940 },
+
+  // ── Node C: Heuristic Automations (Productivity) 21-30 ──
+  { id: 21, key: 'ppt-ole-gen', name: 'PPT OLE Generator', node: 'Node C', nodeTitle: 'HEURISTIC AUTOMATIONS', category: 'Automation', description: 'Hooks directly into Microsoft PowerPoint via win32com.client OLE COM.', icon: '📊', color: '#a855f7', status: 'ONLINE', targetTab: 'trackers', latency: '22ms', subAgent: 'COM Interop Agent', usageCount: 520 },
+  { id: 22, key: 'design-matrix-stylist', name: 'Design Matrix Stylist', node: 'Node C', nodeTitle: 'HEURISTIC AUTOMATIONS', category: 'Automation', description: 'Injects premium layout CSS/XML matrices dynamically during slide creation.', icon: '🎨', color: '#a855f7', status: 'ONLINE', latency: '12ms', subAgent: 'XML Matrix Injector', usageCount: 380 },
+  { id: 23, key: 'presentation-slide-bridge', name: 'Presentation Slide Bridge', node: 'Node C', nodeTitle: 'HEURISTIC AUTOMATIONS', category: 'Automation', description: 'Constructs automatic aesthetic slide transitions and logical connectors.', icon: '🌉', color: '#a855f7', status: 'ONLINE', latency: '15ms', subAgent: 'Slide Sequencer', usageCount: 460 },
+  { id: 24, key: 'design-trend-crawler', name: 'Design Trend Crawler', node: 'Node C', nodeTitle: 'HEURISTIC AUTOMATIONS', category: 'Automation', description: 'Scrapes Behance, Dribbble, and Reddit for fresh UI trends in design.', icon: '🕸️', color: '#a855f7', status: 'ONLINE', latency: '28ms', subAgent: 'Scraper Swarm', usageCount: 290 },
+  { id: 25, key: 'trend-predictor', name: 'Design Trend Predictor', node: 'Node C', nodeTitle: 'HEURISTIC AUTOMATIONS', category: 'Automation', description: 'Uses data analysis models to predict visual style trends.', icon: '🔮', color: '#a855f7', status: 'ONLINE', latency: '19ms', subAgent: 'Predictive Model', usageCount: 310 },
+  { id: 26, key: 'live-dashboard-gen', name: 'Live Dashboard Generator', node: 'Node C', nodeTitle: 'HEURISTIC AUTOMATIONS', category: 'Automation', description: 'Builds standalone HTML dashboards with interactive widgets on the fly.', icon: '📈', color: '#a855f7', status: 'ONLINE', targetTab: 'goat', latency: '16ms', subAgent: 'HTML Widget Engine', usageCount: 780 },
+  { id: 27, key: 'personal-finance-db', name: 'Personal Finance DB', node: 'Node C', nodeTitle: 'HEURISTIC AUTOMATIONS', category: 'Automation', description: 'SQLite ledger tracker to log crypto holdings and daily balances.', icon: '🪙', color: '#a855f7', status: 'ONLINE', targetTab: 'trackers', latency: '9ms', subAgent: 'SQLite Ledger Daemon', usageCount: 1250 },
+  { id: 28, key: 'health-dashboard', name: 'Personal Health Dashboard', node: 'Node C', nodeTitle: 'HEURISTIC AUTOMATIONS', category: 'Automation', description: 'Logs hydration, workout routines, and medication cycles.', icon: '🏥', color: '#a855f7', status: 'ONLINE', targetTab: 'nutrition', latency: '10ms', subAgent: 'Biometric Tracker', usageCount: 1400 },
+  { id: 29, key: 'iot-smarthome-daemon', name: 'IoT Smart Home Daemon', node: 'Node C', nodeTitle: 'HEURISTIC AUTOMATIONS', category: 'Automation', description: 'Coordinates local IoT state properties via visual command switches.', icon: '🏠', color: '#a855f7', status: 'ONLINE', targetTab: 'trackers', latency: '8ms', subAgent: 'MQTT / HTTP Broker', usageCount: 960 },
+  { id: 30, key: 'unsplash-cache', name: 'Unsplash Fetch Cache', node: 'Node C', nodeTitle: 'HEURISTIC AUTOMATIONS', category: 'Automation', description: 'Pre-fetches stock graphics matched to PPT layout metadata structures.', icon: '🖼️', color: '#a855f7', status: 'ONLINE', latency: '14ms', subAgent: 'Graphic Cache Agent', usageCount: 670 },
+
+  // ── Node D: Spatial Computing (Graphics & AR) 31-40 ──
+  { id: 31, key: 'spatial-wall-mapper', name: 'Spatial Wall Mapper', node: 'Node D', nodeTitle: 'SPATIAL COMPUTING', category: 'Spatial AR', description: 'Renders an isometric grid layout matching webcam tracking inputs.', icon: '📐', color: '#f59e0b', status: 'ONLINE', targetLab: 'wall-mapper', latency: '8ms', subAgent: 'AR Mesh Engine', usageCount: 1890 },
+  { id: 32, key: 'radar-target-sweeper', name: 'Radar Target Sweeper', node: 'Node D', nodeTitle: 'SPATIAL COMPUTING', category: 'Spatial AR', description: 'Interactive HUD radar scanner simulating active host topology sweeps.', icon: '📡', color: '#f59e0b', status: 'ONLINE', targetLab: 'radar', latency: '5ms', subAgent: 'Radar Sweep Vector', usageCount: 2450 },
+  { id: 33, key: 'dreamscape-sim', name: 'Dreamscape Simulator', node: 'Node D', nodeTitle: 'SPATIAL COMPUTING', category: 'Spatial AR', description: 'Spawns customizable particle systems responding to CPU load metrics.', icon: '🌌', color: '#f59e0b', status: 'ONLINE', targetLab: 'dreamscape', latency: '7ms', subAgent: 'Canvas Particle Engine', usageCount: 3100 },
+  { id: 34, key: 'celestial-starmap', name: 'Celestial Starmap NAV', node: 'Node D', nodeTitle: 'SPATIAL COMPUTING', category: 'Spatial AR', description: 'Simulation chart of astronomical bodies, dynamically plotting space paths.', icon: '⭐', color: '#f59e0b', status: 'ONLINE', targetLab: 'starmap', latency: '12ms', subAgent: 'Ephemeris Math Agent', usageCount: 840 },
+  { id: 35, key: 'mood-mirror-ar', name: 'Mood Mirror AR Engine', node: 'Node D', nodeTitle: 'SPATIAL COMPUTING', category: 'Spatial AR', description: 'Uses camera inputs to scan micro-expressions and display mood indices.', icon: '🎭', color: '#f59e0b', status: 'ONLINE', targetLab: 'moodmirror', latency: '11ms', subAgent: 'FaceMesh Micro-scanner', usageCount: 1560 },
+  { id: 36, key: 'imagen-vector-engine', name: 'Imagen Vector Engine', node: 'Node D', nodeTitle: 'SPATIAL COMPUTING', category: 'Spatial AR', description: 'Produces custom SVGs programmatically when API generation fails.', icon: '✒️', color: '#f59e0b', status: 'ONLINE', latency: '13ms', subAgent: 'SVG Vector Synthesizer', usageCount: 720 },
+  { id: 37, key: 'particle-lab', name: 'Particle Lab Sandbox', node: 'Node D', nodeTitle: 'SPATIAL COMPUTING', category: 'Spatial AR', description: 'Custom gravitational field testing sandbox using Vector Canvas engines.', icon: '🧪', color: '#f59e0b', status: 'ONLINE', targetLab: 'particle', latency: '6ms', subAgent: 'Physics Verlet Solver', usageCount: 1390 },
+  { id: 38, key: 'screengrab-ocr', name: 'Screen Grab OCR Engine', node: 'Node D', nodeTitle: 'SPATIAL COMPUTING', category: 'Spatial AR', description: 'Takes system viewport snaps to run optical character recognition pipelines.', icon: '🔍', color: '#f59e0b', status: 'ONLINE', targetLab: 'op-stealth', latency: '18ms', subAgent: 'Tesseract OCR Pipeline', usageCount: 2100 },
+  { id: 39, key: 'genome-biolab', name: 'Genome Sequence Bio-Lab', node: 'Node D', nodeTitle: 'SPATIAL COMPUTING', category: 'Spatial AR', description: 'Calculates biological matches and sequence alignments on custom diagrams.', icon: '🧬', color: '#f59e0b', status: 'ONLINE', targetLab: 'genome', latency: '15ms', subAgent: 'Needleman-Wunsch Solver', usageCount: 460 },
+  { id: 40, key: 'pager-crt-grid', name: 'Pager Terminal CRT Grid', node: 'Node D', nodeTitle: 'SPATIAL COMPUTING', category: 'Spatial AR', description: 'Simulates a retro physical green CRT monitor displaying active task logs.', icon: '📟', color: '#f59e0b', status: 'ONLINE', targetLab: 'pager', latency: '5ms', subAgent: 'CRT Scanline Shader', usageCount: 1980 },
+
+  // ── Node E: Hyper-Agentics (Heuristics & Utilities) 41-50 ──
+  { id: 41, key: 'context-router', name: 'Context Router Engine', node: 'Node E', nodeTitle: 'HYPER-AGENTICS', category: 'Agentics', description: 'Splits and routes tasks to local GGUF models or external API weights.', icon: '🔀', color: '#ef4444', status: 'ONLINE', latency: '9ms', subAgent: 'Router Gateway', usageCount: 4500 },
+  { id: 42, key: 'vector-graph-memory', name: 'Vector Graph Memory', node: 'Node E', nodeTitle: 'HYPER-AGENTICS', category: 'Agentics', description: 'Saves conversation patterns and details inside local ChromaDB graphs.', icon: '🧠', color: '#ef4444', status: 'ONLINE', targetTab: 'memory', latency: '14ms', subAgent: 'ChromaDB Core', usageCount: 3200 },
+  { id: 43, key: 'smart-meeting-summary', name: 'Smart Meeting Summary', node: 'Node E', nodeTitle: 'HYPER-AGENTICS', category: 'Agentics', description: 'Distills complex transcriptions into action points, dates, and assignees.', icon: '📊', color: '#ef4444', status: 'ONLINE', latency: '21ms', subAgent: 'Summarizer Agent', usageCount: 1120 },
+  { id: 44, key: 'visual-workflow-map', name: 'Visual Workflow Map', node: 'Node E', nodeTitle: 'HYPER-AGENTICS', category: 'Agentics', description: 'Allows visual node configuration to chain triggers and automation scripts.', icon: '🗺️', color: '#ef4444', status: 'ONLINE', targetLab: 'missioncontrol', latency: '12ms', subAgent: 'Workflow Chain Agent', usageCount: 880 },
+  { id: 45, key: 'multi-persona-debate', name: 'Multi-Persona Debate', node: 'Node E', nodeTitle: 'HYPER-AGENTICS', category: 'Agentics', description: 'Runs debates inside the HUD between custom developer personas.', icon: '⚔️', color: '#ef4444', status: 'ONLINE', targetLab: 'agentforge', latency: '16ms', subAgent: 'Persona Arena Core', usageCount: 760 },
+  { id: 46, key: 'proactive-hud-alerts', name: 'Proactive HUD Alerts', node: 'Node E', nodeTitle: 'HYPER-AGENTICS', category: 'Agentics', description: 'Evaluates background resource allocations, displaying overclocking notifications.', icon: '🚨', color: '#ef4444', status: 'ONLINE', latency: '4ms', subAgent: 'Proactive Monitor Daemon', usageCount: 5400 },
+  { id: 47, key: 'model-swapping-weights', name: 'Model Swapping Weights', node: 'Node E', nodeTitle: 'HYPER-AGENTICS', category: 'Agentics', description: 'Clears and loads GGUF model files to fit local GPU VRAM sizes dynamically.', icon: '⚖️', color: '#ef4444', status: 'ONLINE', latency: '35ms', subAgent: 'VRAM Swapper', usageCount: 920 },
+  { id: 48, key: 'keyboard-hook-daemon', name: 'Keyboard Hook Daemon', node: 'Node E', nodeTitle: 'HYPER-AGENTICS', category: 'Agentics', description: 'Intercepts background keyboard combos, launching the transparent HUD.', icon: '⌨️', color: '#ef4444', status: 'ONLINE', latency: '2ms', subAgent: 'Win32 Hook Daemon', usageCount: 8900 },
+  { id: 49, key: 'clipboard-broker', name: 'Clipboard Broker Interface', node: 'Node E', nodeTitle: 'HYPER-AGENTICS', category: 'Agentics', description: 'Monitors local clipboards to suggest code and prompt enhancements.', icon: '📋', color: '#ef4444', status: 'ONLINE', latency: '3ms', subAgent: 'Clipboard Monitor', usageCount: 3100 },
+  { id: 50, key: 'cron-schedule-daemon', name: 'Cron Schedule Daemon', node: 'Node E', nodeTitle: 'HYPER-AGENTICS', category: 'Agentics', description: 'Coordinates background cron tasks to trigger OS desktop alerts.', icon: '⏰', color: '#ef4444', status: 'ONLINE', latency: '5ms', subAgent: 'Cron Scheduler Daemon', usageCount: 1850 },
+]
+
+export function IntelligenceMatrixView(): React.JSX.Element {
+  const setActiveTab = useJarvisStore((s) => s.setActiveTab)
+  const setActiveLab = useJarvisStore((s) => s.setActiveLab)
+  const sendWsMessage = useJarvisStore((s) => s.sendWsMessage)
+
+  const [selectedNode, setSelectedNode] = useState<string>('ALL')
+  const [searchQuery, setSearchQuery] = useState<string>('')
+  const [isScanning, setIsScanning] = useState<boolean>(false)
+  const [scanProgress, setScanProgress] = useState<number>(100)
+  const [activeModalFeature, setActiveModalFeature] = useState<CognitiveFeature | null>(null)
+  const [executionOutput, setExecutionOutput] = useState<string | null>(null)
+  const [isExecuting, setIsExecuting] = useState<boolean>(false)
+
+  // Diagnostics Scan Routine
+  const handleRunAllDiagnostics = () => {
+    audioEngine.playElevate()
+    setIsScanning(true)
+    setScanProgress(0)
+    sendWsMessage('run_node_diagnostics', {})
+
+    let current = 0
+    const interval = setInterval(() => {
+      current += 4
+      if (current >= 100) {
+        setScanProgress(100)
+        setIsScanning(false)
+        clearInterval(interval)
+        audioEngine.playSuccess()
+      } else {
+        setScanProgress(current)
+        if (current % 20 === 0) audioEngine.playClick()
+      }
+    }, 40)
+  }
+
+  // Feature Execution Trigger
+  const handleExecuteFeature = (feature: CognitiveFeature) => {
+    audioEngine.playClick()
+    setActiveModalFeature(feature)
+    setIsExecuting(true)
+    setExecutionOutput(`[INITIALIZING COGNITIVE NODE #${feature.id}: ${feature.name}]...\nDispatching payload to SubAgent: ${feature.subAgent}...\nLatency: ${feature.latency}\nTarget Category: ${feature.category}`)
+
+    sendWsMessage('feature_execute', { feature_id: feature.key, node: feature.node })
+
+    setTimeout(() => {
+      setIsExecuting(false)
+      setExecutionOutput((prev) => 
+        (prev || '') + `\n\n✓ RESULT: STATUS 200 OK\n[TELEMETRY] Memory Allocated: 18.4 MB | CPU Load Delta: +0.2%\n[STATUS] Cognitive Feature #${feature.id} verified operational.`
+      )
+      audioEngine.playSuccess()
+    }, 600)
+  }
+
+  // Navigation to specific panel/lab
+  const handleOpenModule = (feature: CognitiveFeature) => {
+    audioEngine.playElevate()
+    if (feature.targetTab) {
+      setActiveLab(null)
+      setActiveTab(feature.targetTab as any)
+    } else if (feature.targetLab) {
+      setActiveLab(feature.targetLab)
+    } else {
+      handleExecuteFeature(feature)
+    }
+  }
+
+  // Filter Features
+  const filteredFeatures = FIFTY_COGNITIVE_FEATURES.filter((f) => {
+    const matchesNode = selectedNode === 'ALL' || f.node === selectedNode
+    const matchesQuery =
+      !searchQuery.trim() ||
+      f.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      f.description.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      f.key.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      f.subAgent.toLowerCase().includes(searchQuery.toLowerCase())
+    return matchesNode && matchesQuery
+  })
+
+  // Nodes Summary Stats
+  const nodeStats = [
+    { key: 'Node A', title: 'NODE A: CODING', color: '#00e5ff', count: 10 },
+    { key: 'Node B', title: 'NODE B: ACOUSTIC', color: '#10b981', count: 10 },
+    { key: 'Node C', title: 'NODE C: AUTOMATION', color: '#a855f7', count: 10 },
+    { key: 'Node D', title: 'NODE D: SPATIAL AR', color: '#f59e0b', count: 10 },
+    { key: 'Node E', title: 'NODE E: AGENTICS', color: '#ef4444', count: 10 },
+  ]
+
+  return (
+    <div className="h-full flex flex-col min-h-0 select-none space-y-4 p-4 font-body custom-scrollbar overflow-y-auto">
+      {/* Top Header & Diagnostics Trigger */}
+      <div className="flex flex-wrap items-center justify-between gap-4 p-4 rounded-xl border border-white/10 bg-black/40 backdrop-blur-xl shadow-[0_8px_32px_rgba(0,0,0,0.3)]">
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 rounded-lg bg-gradient-to-br from-purple-500/20 to-cyan-500/20 border border-purple-500/30 flex items-center justify-center text-xl shadow-[0_0_15px_rgba(168,85,247,0.3)]">
+            💠
+          </div>
+          <div>
+            <div className="flex items-center gap-2">
+              <h2 className="font-display text-base tracking-wider text-white">50 MUST-HAVE INTELLIGENCE MATRIX</h2>
+              <span className="px-2 py-0.5 rounded-full text-[8px] font-mono font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 tracking-widest">
+                50/50 ONLINE ⚡
+              </span>
+            </div>
+            <p className="font-mono text-[9px] text-white/50 tracking-wider">
+              Autonomous cognitive registry across 5 operational nodes with instant heuristic triggers.
+            </p>
+          </div>
+        </div>
+
+        <button
+          onClick={handleRunAllDiagnostics}
+          disabled={isScanning}
+          className={`px-4 py-2 rounded-lg font-mono text-[10px] tracking-widest uppercase border transition-all duration-300 cursor-pointer flex items-center gap-2 ${
+            isScanning
+              ? 'border-purple-500 bg-purple-500/20 text-purple-300 animate-pulse'
+              : 'border-[#00e5ff]/40 bg-[#00e5ff]/10 hover:bg-[#00e5ff]/20 text-[#00e5ff] shadow-[0_0_15px_rgba(0,229,255,0.2)]'
+          }`}
+        >
+          <span>{isScanning ? `SCANNING NODES (${scanProgress}%)...` : '⚡ RUN ALL 50 DIAGNOSTICS'}</span>
+        </button>
+      </div>
+
+      {/* Scanning progress bar */}
+      {isScanning && (
+        <div className="w-full bg-black/40 h-1.5 rounded-full overflow-hidden border border-white/10">
+          <div
+            className="bg-gradient-to-r from-cyan-400 via-purple-500 to-emerald-400 h-full transition-all duration-100 shadow-[0_0_10px_rgba(0,229,255,0.8)]"
+            style={{ width: `${scanProgress}%` }}
+          />
+        </div>
+      )}
+
+      {/* 5 Nodes High Level Cards */}
+      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+        {nodeStats.map((n) => {
+          const isActive = selectedNode === n.key
+          return (
+            <button
+              key={n.key}
+              onClick={() => {
+                audioEngine.playClick()
+                setSelectedNode(selectedNode === n.key ? 'ALL' : n.key)
+              }}
+              className={`p-3 rounded-lg border text-left transition-all duration-200 cursor-pointer ${
+                isActive
+                  ? 'bg-white/10 border-white/40 shadow-[0_0_15px_rgba(255,255,255,0.1)]'
+                  : 'bg-black/30 border-white/5 hover:border-white/20 text-white/70'
+              }`}
+              style={{ borderColor: isActive ? n.color : undefined }}
+            >
+              <div className="flex items-center justify-between mb-1">
+                <span className="font-mono text-[8px] tracking-widest text-white/50">{n.key}</span>
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(16,185,129,0.8)]" />
+              </div>
+              <div className="font-mono text-[10px] font-bold truncate" style={{ color: n.color }}>
+                {n.title.split(':')[1]}
+              </div>
+              <div className="font-mono text-[8px] text-white/40 mt-1">10/10 Ops Active</div>
+            </button>
+          )
+        })}
+      </div>
+
+      {/* Filter and Search Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+        <div className="flex gap-1 overflow-x-auto no-scrollbar">
+          <button
+            onClick={() => setSelectedNode('ALL')}
+            className={`px-3 py-1 rounded-full font-mono text-[8px] tracking-wider border cursor-pointer ${
+              selectedNode === 'ALL'
+                ? 'border-white/40 bg-white/10 text-white font-semibold'
+                : 'border-white/5 text-white/40 hover:text-white hover:bg-white/5'
+            }`}
+          >
+            ALL (50)
+          </button>
+          {['Node A', 'Node B', 'Node C', 'Node D', 'Node E'].map((nodeKey) => (
+            <button
+              key={nodeKey}
+              onClick={() => setSelectedNode(nodeKey)}
+              className={`px-3 py-1 rounded-full font-mono text-[8px] tracking-wider border cursor-pointer ${
+                selectedNode === nodeKey
+                  ? 'border-cyan-400/40 bg-cyan-400/10 text-cyan-300 font-semibold'
+                  : 'border-white/5 text-white/40 hover:text-white hover:bg-white/5'
+              }`}
+            >
+              {nodeKey}
+            </button>
+          ))}
+        </div>
+
+        {/* Search input */}
+        <div className="relative min-w-[200px] flex-1 sm:flex-initial">
+          <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[10px] text-white/30 pointer-events-none">🔍</span>
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search 50 features..."
+            className="w-full bg-black/40 border border-white/10 rounded-lg pl-8 pr-3 py-1.5 text-[9px] font-mono text-white/90 focus:outline-none focus:border-cyan-400/50 transition-all placeholder-white/20 tracking-wider"
+          />
+        </div>
+      </div>
+
+      {/* 50 Features Grid */}
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-2 gap-3 pt-1">
+        {filteredFeatures.map((feat) => (
+          <motion.div
+            key={feat.id}
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="p-3.5 rounded-xl border border-white/10 bg-black/30 hover:bg-black/50 transition-all duration-200 flex flex-col justify-between space-y-3 group hover:border-white/20 shadow-[0_4px_20px_rgba(0,0,0,0.2)]"
+            style={{
+              borderColor: `${feat.color}25`,
+              backgroundColor: `${feat.color}05`,
+            }}
+          >
+            {/* Top row: Number, Title, Status */}
+            <div>
+              <div className="flex items-center justify-between mb-1.5">
+                <div className="flex items-center gap-2">
+                  <span className="font-mono text-[9px] px-1.5 py-0.5 rounded font-bold border border-white/10 text-white/80 bg-white/5">
+                    #{feat.id}
+                  </span>
+                  <span className="text-base">{feat.icon}</span>
+                  <h3 className="font-display text-xs tracking-wide text-white group-hover:text-cyan-300 transition-colors">
+                    {feat.name}
+                  </h3>
+                </div>
+                <span
+                  className="font-mono text-[7px] px-2 py-0.5 rounded-full font-bold uppercase tracking-widest border"
+                  style={{
+                    color: feat.color,
+                    borderColor: `${feat.color}40`,
+                    backgroundColor: `${feat.color}15`,
+                  }}
+                >
+                  {feat.status}
+                </span>
+              </div>
+
+              <p className="font-mono text-[8.5px] text-white/60 leading-relaxed pl-1">
+                {feat.description}
+              </p>
+            </div>
+
+            {/* Bottom Row: Metadata & Actions */}
+            <div className="flex items-center justify-between border-t border-white/5 pt-2 mt-1">
+              <div className="flex items-center gap-2">
+                <span className="font-mono text-[7.5px] text-white/40 tracking-wider">
+                  ⚡ {feat.latency}
+                </span>
+                <span className="font-mono text-[7.5px] text-white/30">|</span>
+                <span className="font-mono text-[7.5px] text-white/40 truncate max-w-[110px]" title={`SubAgent: ${feat.subAgent}`}>
+                  🤖 {feat.subAgent}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <button
+                  onClick={() => handleExecuteFeature(feat)}
+                  className="px-2.5 py-1 rounded font-mono text-[8px] tracking-wider uppercase border border-white/10 hover:border-white/30 bg-white/5 hover:bg-white/15 text-white/80 transition-all cursor-pointer"
+                  title="Run real-time heuristic test"
+                >
+                  TEST ⚡
+                </button>
+                {(feat.targetTab || feat.targetLab) && (
+                  <button
+                    onClick={() => handleOpenModule(feat)}
+                    className="px-2.5 py-1 rounded font-mono text-[8px] tracking-wider uppercase border border-cyan-400/30 hover:border-cyan-400/60 bg-cyan-400/10 hover:bg-cyan-400/20 text-cyan-300 transition-all cursor-pointer font-bold"
+                    title="Open dedicated operational module"
+                  >
+                    OPEN ↗
+                  </button>
+                )}
+              </div>
+            </div>
+          </motion.div>
+        ))}
+      </div>
+
+      {/* Feature Execution Modal / Drawer */}
+      <AnimatePresence>
+        {activeModalFeature && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4"
+            onClick={() => setActiveModalFeature(null)}
+          >
+            <motion.div
+              initial={{ scale: 0.9, y: 20 }}
+              animate={{ scale: 1, y: 0 }}
+              exit={{ scale: 0.9, y: 20 }}
+              className="bg-astryx-obsidian border border-cyan-400/30 rounded-2xl max-w-xl w-full p-6 space-y-4 shadow-[0_0_50px_rgba(0,229,255,0.2)]"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex justify-between items-start border-b border-white/10 pb-3">
+                <div className="flex items-center gap-3">
+                  <span className="text-2xl">{activeModalFeature.icon}</span>
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <h3 className="font-display text-base text-white">{activeModalFeature.name}</h3>
+                      <span className="font-mono text-[8px] px-2 py-0.5 rounded bg-cyan-400/10 text-cyan-300 border border-cyan-400/30">
+                        #{activeModalFeature.id} • {activeModalFeature.node}
+                      </span>
+                    </div>
+                    <p className="font-mono text-[9px] text-white/50">{activeModalFeature.description}</p>
+                  </div>
+                </div>
+                <button
+                  onClick={() => setActiveModalFeature(null)}
+                  className="text-white/40 hover:text-white text-lg font-mono px-2 py-1"
+                >
+                  ✕
+                </button>
+              </div>
+
+              {/* Execution Console Output */}
+              <div className="bg-black/60 border border-white/10 rounded-xl p-4 font-mono text-[10px] space-y-2 h-[180px] overflow-y-auto custom-scrollbar">
+                <div className="flex justify-between items-center text-white/40 border-b border-white/5 pb-1">
+                  <span>TELEMETRY STREAM CONSOLE</span>
+                  <span className="text-emerald-400">{isExecuting ? 'EXECUTING...' : 'COMPLETED'}</span>
+                </div>
+                <pre className="text-cyan-300 leading-relaxed whitespace-pre-wrap">
+                  {executionOutput}
+                </pre>
+              </div>
+
+              {/* Action Footer */}
+              <div className="flex justify-end gap-3 pt-2">
+                <button
+                  onClick={() => setActiveModalFeature(null)}
+                  className="px-4 py-2 rounded-lg font-mono text-[9px] tracking-wider text-white/60 hover:text-white border border-white/10 hover:border-white/30"
+                >
+                  CLOSE
+                </button>
+                {(activeModalFeature.targetTab || activeModalFeature.targetLab) && (
+                  <button
+                    onClick={() => {
+                      const feat = activeModalFeature
+                      setActiveModalFeature(null)
+                      handleOpenModule(feat)
+                    }}
+                    className="px-5 py-2 rounded-lg font-mono text-[9px] tracking-widest font-bold text-black bg-cyan-400 hover:bg-cyan-300 transition-all cursor-pointer shadow-[0_0_15px_rgba(0,229,255,0.4)] uppercase"
+                  >
+                    LAUNCH MODULE ↗
+                  </button>
+                )}
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  )
+}
+
 

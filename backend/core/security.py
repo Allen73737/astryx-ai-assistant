@@ -12,9 +12,28 @@ class SecurityManager:
         self.audit_log_path = "astryx_audit.log"
         self._master_key = None
         self._fernet = None
-        self.is_admin = False
-        
+        self._admin_until = 0.0
+
         self._init_encryption()
+
+    # Admin mode is switched on only from the UI (a physical click, which text in a web page or email
+    # can't fake) and lapses on its own, so elevated access is never left on by accident.
+    ADMIN_MINUTES = 30
+
+    @property
+    def is_admin(self) -> bool:
+        import time
+        return time.time() < self._admin_until
+
+    @is_admin.setter
+    def is_admin(self, on: bool) -> None:
+        import time
+        self._admin_until = time.time() + self.ADMIN_MINUTES * 60 if on else 0.0
+        self.log_action("admin_mode", "on" if on else "off")
+
+    def admin_seconds_left(self) -> int:
+        import time
+        return max(0, int(self._admin_until - time.time()))
 
     def _init_encryption(self):
         """Initialize or load the master encryption key from Windows Credential Manager."""

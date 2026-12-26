@@ -43,22 +43,22 @@ class ProactiveMonitor:
                 
                 if alert_msg:
                     logger.warning("proactive_hardware_alert", cpu=cpu_percent, mem=mem_percent)
-                    # Wake up UI
-                    await voice_engine.trigger_wake()
-                    
-                    # Update Chat UI
-                    await ws_manager.broadcast_typed("chat_response", {
-                        "id": "proactive_alert",
-                        "content": alert_msg,
-                        "model": "SYSTEM_MONITOR",
-                        "done": True,
+                    # (No trigger_wake: pulling the window to the front mid-task is disruptive)
+                    # A toast, not a chat message: posting into the conversation interrupted whatever reply
+                    # was in flight (and this fires often on a machine that idles near its RAM limit)
+                    import uuid
+                    from datetime import datetime
+                    await ws_manager.broadcast_typed("sentinel_alert", {
+                        "id": uuid.uuid4().hex[:8], "level": "warning", "title": "Memory almost full",
+                        "body": f"RAM usage is at {int(mem_percent)}%. Closing unused apps will keep Astryx responsive.",
+                        "at": datetime.now().isoformat(timespec="seconds"),
                     })
                     
                     # Disable speech alert to conserve system resources
                     # await voice_engine.speak(alert_msg)
                     
-                    # Cool down to prevent spamming
-                    await asyncio.sleep(300)
+                    # Cool down to prevent spamming the conversation
+                    await asyncio.sleep(1800)
                     
             except asyncio.CancelledError:
                 break

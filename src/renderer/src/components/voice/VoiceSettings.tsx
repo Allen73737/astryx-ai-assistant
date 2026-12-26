@@ -81,6 +81,8 @@ export function VoiceSettings({ onClose }: VoiceSettingsProps): React.JSX.Elemen
           if (typeof backendVal === 'number' && backendVal >= 1 && backendVal <= 10) {
             setVadSensitivity(backendVal)
           }
+        } else if (msg.type === 'preview_complete') {
+          setPreviewing(null)
         }
       } catch { /* ignore */ }
     }
@@ -96,19 +98,16 @@ export function VoiceSettings({ onClose }: VoiceSettingsProps): React.JSX.Elemen
     ws.send(JSON.stringify({ type: 'set_voice', payload: { voice: voiceName } }))
   }
 
-  // Preview voice using Web Speech API (approximate)
+  // Preview voice using edge-tts via backend WebSocket
   const handlePreviewVoice = (e: React.MouseEvent, voiceName: string) => {
     e.stopPropagation()
     audioEngine.playClick()
     setPreviewing(voiceName)
-    const utterance = new SpeechSynthesisUtterance("Hello sir. I am Astryx, at your service.")
-    utterance.lang = voiceName.startsWith('en-GB') ? 'en-GB' : 'en-US'
-    utterance.rate = 1.0
-    utterance.pitch = 1.0
-    utterance.onend = () => setPreviewing(null)
-    utterance.onerror = () => setPreviewing(null)
-    window.speechSynthesis.cancel()
-    window.speechSynthesis.speak(utterance)
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ type: 'preview_voice', payload: { voice: voiceName } }))
+    } else {
+      setTimeout(() => setPreviewing(null), 2000)
+    }
   }
 
   // Extract unique locales for filter
@@ -333,6 +332,44 @@ export function VoiceSettings({ onClose }: VoiceSettingsProps): React.JSX.Elemen
                 <span className="font-mono text-[8px] text-[#00e5ff]/60">APPLYING...</span>
               </div>
             )}
+          </div>
+
+          {/* Quick-switch Featured Voices */}
+          <div className="flex items-center gap-2 mt-2 pt-2 border-t border-white/5 overflow-x-auto no-scrollbar">
+            <span className="font-mono text-[7.5px] text-white/40 uppercase tracking-widest shrink-0">Quick Switch:</span>
+            <button
+              onClick={() => handleSelectVoice('ml-IN-MidhunNeural')}
+              className={`px-2.5 py-1 rounded-full font-mono text-[8px] tracking-wider border cursor-pointer transition-all flex items-center gap-1.5 shrink-0 ${
+                currentVoice === 'ml-IN-MidhunNeural'
+                  ? 'border-emerald-400 bg-emerald-400/20 text-emerald-300 font-bold shadow-[0_0_8px_rgba(16,185,129,0.4)]'
+                  : 'border-white/10 hover:border-white/30 text-white/70 hover:text-white bg-white/5'
+              }`}
+            >
+              <span>🌴</span>
+              <span>മലയാളം (Midhun)</span>
+            </button>
+            <button
+              onClick={() => handleSelectVoice('ml-IN-SobhanaNeural')}
+              className={`px-2.5 py-1 rounded-full font-mono text-[8px] tracking-wider border cursor-pointer transition-all flex items-center gap-1.5 shrink-0 ${
+                currentVoice === 'ml-IN-SobhanaNeural'
+                  ? 'border-emerald-400 bg-emerald-400/20 text-emerald-300 font-bold shadow-[0_0_8px_rgba(16,185,129,0.4)]'
+                  : 'border-white/10 hover:border-white/30 text-white/70 hover:text-white bg-white/5'
+              }`}
+            >
+              <span>🌸</span>
+              <span>മലയാളം (Sobhana)</span>
+            </button>
+            <button
+              onClick={() => handleSelectVoice('en-GB-RyanNeural')}
+              className={`px-2.5 py-1 rounded-full font-mono text-[8px] tracking-wider border cursor-pointer transition-all flex items-center gap-1.5 shrink-0 ${
+                currentVoice === 'en-GB-RyanNeural'
+                  ? 'border-cyan-400 bg-cyan-400/20 text-cyan-300 font-bold shadow-[0_0_8px_rgba(0,229,255,0.4)]'
+                  : 'border-white/10 hover:border-white/30 text-white/70 hover:text-white bg-white/5'
+              }`}
+            >
+              <span>🇬🇧</span>
+              <span>English (Ryan)</span>
+            </button>
           </div>
         </div>
 

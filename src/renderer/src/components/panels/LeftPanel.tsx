@@ -9,10 +9,10 @@ export function LeftPanel(): React.JSX.Element {
   const [activeTab, setActiveTab] = useState<LeftTab>('metrics')
 
   const tabs: { id: LeftTab; label: string }[] = [
-    { id: 'metrics', label: 'METRICS' },
-    { id: 'tasks', label: 'TASKS' },
-    { id: 'agents', label: 'AGENTS' },
-    { id: 'logs', label: 'LOGS' }
+    { id: 'metrics', label: 'Metrics' },
+    { id: 'tasks', label: 'Tasks' },
+    { id: 'agents', label: 'Agents' },
+    { id: 'logs', label: 'Logs' }
   ]
 
   return (

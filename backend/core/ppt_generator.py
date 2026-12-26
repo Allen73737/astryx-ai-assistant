@@ -281,7 +281,116 @@ LAYOUT_STYLES = {
         "text": "#1a1a1a", "grad_start": "#ffffff", "grad_end": "#f5f5f5",
         "style_mode": "minimalist"
     },
+    # ── Ultra-Creative 2026 Flagship Themes ──
+    "bento-dark": {
+        "label": "Bento Dark (Ultra)",
+        "bg": "#050508", "accent": "#00f0ff", "secondary": "#7928ca",
+        "text": "#f8fafc", "grad_start": "#050508", "grad_end": "#110e20",
+        "style_mode": "glass"
+    },
+    "titanium-minimal": {
+        "label": "Titanium Minimal (Ultra)",
+        "bg": "#0a0b0d", "accent": "#00e5ff", "secondary": "#64748b",
+        "text": "#f1f5f9", "grad_start": "#0a0b0d", "grad_end": "#181a20",
+        "style_mode": "matte"
+    },
+    "emerald-executive": {
+        "label": "Emerald Executive (Ultra)",
+        "bg": "#021c14", "accent": "#10b981", "secondary": "#d4af37",
+        "text": "#ecfdf5", "grad_start": "#021c14", "grad_end": "#083325",
+        "style_mode": "glass"
+    },
+    "aurora-borealis": {
+        "label": "Aurora Borealis (Ultra)",
+        "bg": "#070b19", "accent": "#a855f7", "secondary": "#06b6d4",
+        "text": "#f8fafc", "grad_start": "#070b19", "grad_end": "#1e1338",
+        "style_mode": "aurora"
+    },
+    "cosmic-cyberpunk": {
+        "label": "Cosmic Cyberpunk (Ultra)",
+        "bg": "#0d0221", "accent": "#ff007f", "secondary": "#00f5d4",
+        "text": "#ffffff", "grad_start": "#0d0221", "grad_end": "#260a4f",
+        "style_mode": "glass"
+    },
 }
+
+
+# ═══════════════════════════════════════════════
+# Art direction — picks a whole visual language (composition, type, ornament),
+# not just a colour, so decks on different topics look genuinely different.
+# ═══════════════════════════════════════════════
+
+# Words in the topic / instructions that suit each direction. Explicit style words count triple.
+_DIRECTION_HINTS = {
+    "hud": ("hud", "iron man", "jarvis", "friday", "stark", "hologram", "sci-fi", "scifi", "futuristic",
+            "ai", "artificial intelligence", "machine learning", "robot", "robotics", "cyber", "security",
+            "hacking", "space", "nasa", "rocket", "quantum", "software", "data", "cloud", "tech", "chip",
+            "semiconductor"),
+    "editorial": ("editorial", "magazine", "vogue", "serif", "elegant", "history", "art", "culture",
+                  "literature", "poetry", "fashion", "philosophy", "biography", "architecture", "museum",
+                  "book", "journalism", "food", "cuisine", "wine", "heritage"),
+    "swiss": ("swiss", "corporate", "minimal", "business", "strategy", "finance", "quarterly", "report",
+              "economics", "economy", "management", "sales", "revenue", "investor", "budget", "plan",
+              "consulting", "operations", "kpi"),
+    "cinematic": ("cinematic", "movie", "film", "dramatic", "documentary", "travel", "nature", "wildlife",
+                  "ocean", "mountain", "climate", "photography", "adventure", "sport", "sports", "football",
+                  "cricket", "car", "cars", "f1", "war", "story"),
+    "brutal": ("brutal", "brutalist", "neo brutalism", "bold", "loud", "playful", "marketing", "social media",
+               "instagram", "tiktok", "youth", "gen z", "meme", "brand", "gaming", "esports", "startup pitch",
+               "creator"),
+    "mesh": ("gradient", "keynote", "apple", "vibrant", "launch", "product", "app", "music", "crypto",
+             "web3", "blockchain", "innovation", "festival", "design"),
+}
+_last_direction: str | None = None
+
+
+def choose_direction(topic: str, custom_instructions: str = "", requested: str = "auto") -> str:
+    """Return a deck_renderer art direction for this deck."""
+    global _last_direction
+    from core.deck_renderer import DIRECTIONS
+
+    requested = (requested or "auto").strip().lower()
+    if requested in DIRECTIONS:
+        _last_direction = requested
+        return requested
+
+    custom = (custom_instructions or "").lower()
+    haystack = f" {custom} {topic.lower()} "
+    scores = {}
+    for name, words in _DIRECTION_HINTS.items():
+        score = sum(3 if w in custom else 1
+                    for w in words if re.search(rf"(?<![a-z]){re.escape(w)}(?![a-z])", haystack))
+        if score:
+            scores[name] = score
+    if scores:
+        best = max(scores.values())
+        pool = [n for n, sc in scores.items() if sc == best]
+    else:
+        pool = list(DIRECTIONS)
+    # Back-to-back decks shouldn't look alike when the topic doesn't force a style
+    if len(pool) > 1 and _last_direction in pool:
+        pool.remove(_last_direction)
+    choice = random.choice(pool)
+    _last_direction = choice
+    return choice
+
+
+def resolve_design(topic: str, custom_instructions: str, design_key: str, layout_key: str,
+                   font_key: str) -> tuple[str, dict, dict]:
+    """(direction, palette, fonts). An 'auto' palette/font takes the direction's own choice."""
+    from core.deck_renderer import DIRECTIONS
+
+    direction = choose_direction(topic, custom_instructions, design_key)
+    d = DIRECTIONS[direction]
+    if layout_key in LAYOUT_STYLES:
+        style = LAYOUT_STYLES[layout_key]
+    else:
+        style = d["palette"] or LAYOUT_STYLES[random.choice(list(LAYOUT_STYLES))]
+    if font_key in TRENDY_FONTS:
+        fonts = {**(d["fonts"] or {}), **TRENDY_FONTS[font_key]}
+    else:
+        fonts = d["fonts"] or TRENDY_FONTS[random.choice(list(TRENDY_FONTS))]
+    return direction, style, fonts
 
 
 # ═══════════════════════════════════════════════
@@ -315,10 +424,11 @@ async def download_unsplash_image(keyword: str) -> str:
     Strategy order (optimized to avoid API rate limits):
     1. File cache (already downloaded this session)
     2. Persistent SQLite cache + pre-seeded photo IDs → direct CDN URL (zero API cost)
-    3. HTML scrape unsplash.com directly (no API key needed, no rate limit)
-    4. source.unsplash.com URL pattern (deprecated but still works)
+    3. Pexels API (fast, relevant)
+    4. HTML scrape unsplash.com directly (no API key needed, no rate limit)
     5. Official API search (only if rate-limit budget allows, max 5 per batch)
-    6. picsum.photos (unlimited fallback)
+    Random stock (picsum) is deliberately not used — an unrelated photo looks worse than
+    the renderer's designed no-image fallback.
     """
     from core.unsplash_cache import unsplash_cache
 
@@ -355,10 +465,36 @@ async def download_unsplash_image(keyword: str) -> str:
         else:
             logger.warning("unsplash_cache_url_failed", keyword=keyword)
 
-    # ── Strategy 2: HTML scrape unsplash.com (no API key, no rate limit) ──
+    # ── Strategy 2: Pexels API (fast JSON, relevant results, no watermarks) ──
+    try:
+        pexels_key = settings.PEXELS_API_KEY or "j5dmASAvZiOdcqMnPdigSr7AAfGMdB6OGrFEYwsmCXZGq9fOGwZpVbH2"
+        pexels_headers = {
+            "Authorization": pexels_key,
+            "User-Agent": generic_headers["User-Agent"],
+        }
+        search_query = urllib.parse.quote(keyword)
+        pexels_url = f"https://api.pexels.com/v1/search?query={search_query}&per_page=3&orientation=landscape"
+        async with httpx.AsyncClient(follow_redirects=True, timeout=6) as client:
+            resp = await client.get(pexels_url, headers=pexels_headers)
+            if resp.status_code == 200:
+                data = resp.json()
+                photos = data.get("photos", [])
+                if photos:
+                    # Try large2x first, then large
+                    for size_key in ["large2x", "large"]:
+                        img_url = photos[0].get("src", {}).get(size_key)
+                        if img_url:
+                            success = await _download_to_file(img_url, temp_path, dload_headers, timeout=8)
+                            if success:
+                                logger.info("pexels_api_success", keyword=keyword, size=size_key)
+                                return temp_path
+    except Exception as e:
+        logger.warning("pexels_api_failed", keyword=keyword, error=str(e))
+
+    # ── Strategy 3: HTML scrape unsplash.com (no API key, no rate limit) ──
     try:
         search_url = f"https://unsplash.com/s/photos/{urllib.parse.quote(keyword)}"
-        async with httpx.AsyncClient(follow_redirects=True, timeout=12) as client:
+        async with httpx.AsyncClient(follow_redirects=True, timeout=4.0) as client:
             resp = await client.get(search_url, headers=generic_headers)
             if resp.status_code == 200:
                 matches = re.findall(
@@ -366,34 +502,19 @@ async def download_unsplash_image(keyword: str) -> str:
                     resp.text
                 )
                 if matches:
-                    # Extract photo ID from first match
                     first_url = matches[0]
                     photo_id_match = re.search(r'photo-([a-zA-Z0-9\-]+)', first_url)
                     photo_id = photo_id_match.group(1) if photo_id_match else ""
                     base_url = first_url.split("?")[0]
-
-                    for w in [1920, 1280, 1080, 800]:
-                        download_url = f"{base_url}?auto=format&fit=crop&w={w}&q=85"
-                        success = await _download_to_file(download_url, temp_path, dload_headers, timeout=15)
-                        if success:
-                            # Store in cache for future use (zero API cost next time)
-                            if photo_id:
-                                unsplash_cache.store(keyword, photo_id)
-                            logger.info("unsplash_html_scrape_success", keyword=keyword)
-                            return temp_path
+                    download_url = f"{base_url}?auto=format&fit=crop&w=1600&q=80"
+                    success = await _download_to_file(download_url, temp_path, dload_headers, timeout=3.5)
+                    if success:
+                        if photo_id:
+                            unsplash_cache.store(keyword, photo_id)
+                        logger.info("unsplash_html_scrape_success", keyword=keyword)
+                        return temp_path
     except Exception as e:
         logger.warning("unsplash_html_scrape_failed", keyword=keyword, error=str(e))
-
-    # ── Strategy 3: source.unsplash.com (deprecated redirect, but often works) ──
-    try:
-        search_query = urllib.parse.quote(keyword)
-        source_url = f"https://source.unsplash.com/1280x720/?{search_query}"
-        success = await _download_to_file(source_url, temp_path, dload_headers, timeout=15)
-        if success:
-            logger.info("unsplash_source_success", keyword=keyword)
-            return temp_path
-    except Exception as e:
-        logger.warning("unsplash_source_failed", keyword=keyword, error=str(e))
 
     # ── Strategy 4: Official API search (only if rate-limit budget allows) ──
     if unsplash_cache.can_use_api and unsplash_cache.calls_this_session < MAX_API_CALLS_PER_SESSION:
@@ -423,7 +544,7 @@ async def download_unsplash_image(keyword: str) -> str:
                         # Extract photo ID for caching
                         photo_id = photo.get("id", "")
 
-                        for size_key in ["raw", "full", "regular"]:
+                        for size_key in ["regular", "full"]:  # "raw" is multi-MB and slow
                             img_url = photo.get("urls", {}).get(size_key)
                             if img_url:
                                 success = await _download_to_file(img_url, temp_path, dload_headers, timeout=15)
@@ -442,177 +563,309 @@ async def download_unsplash_image(keyword: str) -> str:
             calls_this_session=unsplash_cache.calls_this_session,
         )
 
-    # ── Strategy 5: Pexels API (free, 200 req/hr, relevant results, no watermarks) ──
-    try:
-        pexels_key = "j5dmASAvZiOdcqMnPdigSr7AAfGMdB6OGrFEYwsmCXZGq9fOGwZpVbH2"
-        pexels_headers = {
-            "Authorization": pexels_key,
-            "User-Agent": generic_headers["User-Agent"],
-        }
-        search_query = urllib.parse.quote(keyword)
-        pexels_url = f"https://api.pexels.com/v1/search?query={search_query}&per_page=3&orientation=landscape"
-        async with httpx.AsyncClient(follow_redirects=True, timeout=12) as client:
-            resp = await client.get(pexels_url, headers=pexels_headers)
-            if resp.status_code == 200:
-                data = resp.json()
-                photos = data.get("photos", [])
-                if photos:
-                    # Try large2x first, then large, then original
-                    for size_key in ["large2x", "large", "original"]:
-                        img_url = photos[0].get("src", {}).get(size_key)
-                        if img_url:
-                            success = await _download_to_file(img_url, temp_path, dload_headers, timeout=15)
-                            if success:
-                                logger.info("pexels_api_success", keyword=keyword, size=size_key)
-                                return temp_path
-    except Exception as e:
-        logger.warning("pexels_api_failed", keyword=keyword, error=str(e))
-
-    # ── Strategy 6: picsum.photos (Lorem Picsum) as absolute last resort ──
-    try:
-        seed = abs(hash(keyword)) % 1000
-        fallback_url = f"https://picsum.photos/seed/{seed}/1280/720"
-        success = await _download_to_file(fallback_url, temp_path, dload_headers, timeout=15)
-        if success:
-            logger.info("picsum_fallback_success", keyword=keyword)
-            return temp_path
-    except Exception as e:
-        logger.warning("picsum_fallback_failed", keyword=keyword, error=str(e))
-
     logger.warning("all_image_strategies_exhausted", keyword=keyword)
     return ""
 
 
-async def generate_presentation_data(topic: str, slide_count: int, custom_instructions: str, design_rules: dict) -> list[dict]:
-    """Query the LLM to outline a structured deck about the topic — single call with retry."""
-    extra = ""
-    if custom_instructions.strip():
-        extra = f"\nAdditional user instructions: {custom_instructions}\n"
+_LAYOUT_ALIASES = {
+    "title": "title", "titleslide": "title", "cover": "title",
+    "agenda": "agenda", "overview": "agenda",
+    "split": "content_image", "contentimage": "content_image", "imagecontent": "content_image",
+    "content": "content", "fullcontent": "content", "bullets": "content",
+    "bento": "bento", "bentogrid": "bento",
+    "cards": "cards", "grid": "cards", "gridgrid": "cards", "teamorpersona": "cards", "features": "cards",
+    "process": "process", "infographicprocess": "process", "steps": "process",
+    "timeline": "timeline", "roadmap": "timeline", "roadmapgantt": "timeline",
+    "bigstat": "bigstat", "stat": "bigstat",
+    "kpi": "kpi", "executivesummary": "kpi", "stats": "kpi", "metrics": "kpi",
+    "quote": "quote", "quotehero": "quote",
+    "comparison": "comparison", "versus": "comparison", "vs": "comparison",
+    "matrix": "matrix", "matrixquadrant": "matrix",
+    "chart": "chart", "chartslide": "chart",
+    "statement": "statement", "imagestatement": "statement", "section": "statement",
+    "closing": "closing", "conclusion": "closing", "cta": "closing", "thankyou": "closing",
+}
 
-    # Compact prompt — less tokens for the LLM to read = faster response
-    prompt = (
-        f"Create a {slide_count}-slide professional presentation on: '{topic}'.\n"
-        f"{extra}"
-        "Return ONLY a raw JSON array (no markdown, no backticks, no explanation).\n"
-        "Each slide object MUST have these keys:\n"
-        '  "title": string (compelling, specific slide title — NEVER generic like "Section 1")\n'
-        '  "subtitle": string (one-line subtitle, or empty string "")\n'
-        '  "bullets": array of 3-5 short, punchy bullet strings with real content about the topic\n'
-        '  "image_keyword": string (3-5 word descriptive photo search phrase, e.g. "modern glass office building")\n'
-        '  "transition": "Morph"\n'
-        '  "layout": one of: "TitleSlide","ContentImage","FullContent","GridGrid","Timeline","BigStat","ChartSlide","Comparison"\n'
-        "\nLayout guide:\n"
-        '  TitleSlide: Only for slide 1. ContentImage: Text + image side by side (use most often).\n'
-        '  FullContent: Text only, no image. GridGrid: 2-4 item comparison cards.\n'
-        '  Timeline: Steps/roadmap. BigStat: One big number/quote.\n'
-        '  ChartSlide: Data chart (also include "chart_data":[{"label":"x","value":0},...]).\n'
-        '  Comparison: A vs B split screen.\n'
-        f"\nRules:\n"
-        f"- Produce EXACTLY {slide_count} slide objects.\n"
-        "- Slide 1 MUST use layout 'TitleSlide'.\n"
-        "- Last slide should be a closing/summary/call-to-action.\n"
-        "- Use ContentImage for most slides. Mix in 2-3 other layouts for variety.\n"
-        "- Every bullet must contain REAL, specific content about the topic. NEVER use placeholders.\n"
-        "- Every image_keyword must be specific and relevant to that slide's content.\n"
+# Layouts that show a photo — only these slides trigger an image download
+IMAGE_LAYOUTS = {"title", "content_image", "bento", "statement"}
+
+# Bullet-only layouts the variety pass can rotate between
+_ROTATION = ["content_image", "cards", "bento", "process", "content"]
+
+_LLM_FAILURE_PREFIXES = ("System Offline", "Error: All")
+
+_STAT_RE = re.compile(r"(?:[$€£₹]\s?)?\d[\d,.]*\s?(?:%|x\b|×|[KMB]\b|bn\b|million\b|billion\b|trillion\b)?", re.I)
+
+
+def _extract_slide_objects(raw: str) -> list[dict]:
+    """Pull every complete {...} slide object out of the LLM reply.
+
+    Tolerates markdown fences, prose around the JSON, a bare array or {"slides": [...]},
+    and — crucially — truncated output: complete slides before the cut are kept.
+    """
+    raw = re.sub(r"<think>.*?</think>", "", raw or "", flags=re.DOTALL)
+    try:
+        data = json.loads(re.sub(r"^```(?:json)?\s*|\s*```$", "", raw.strip()))
+        if isinstance(data, dict):
+            data = data.get("slides", [])
+        if isinstance(data, list):
+            return [d for d in data if isinstance(d, dict)]
+    except Exception:
+        pass
+
+    key = raw.find('"slides"')
+    start = raw.find("[", key if key >= 0 else 0)
+    if start < 0:
+        return []
+    objs, depth, obj_start, in_str, esc = [], 0, -1, False, False
+    for i in range(start + 1, len(raw)):
+        ch = raw[i]
+        if in_str:
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == '"':
+                in_str = False
+            continue
+        if ch == '"':
+            in_str = True
+        elif ch == "{":
+            if depth == 0:
+                obj_start = i
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0 and obj_start >= 0:
+                chunk = raw[obj_start:i + 1]
+                try:
+                    objs.append(json.loads(chunk))
+                except json.JSONDecodeError:
+                    try:
+                        objs.append(json.loads(re.sub(r",\s*([}\]])", r"\1", chunk)))
+                    except json.JSONDecodeError:
+                        pass
+                obj_start = -1
+        elif ch == "]" and depth == 0:
+            break
+    return [o for o in objs if isinstance(o, dict)]
+
+
+def _clean_text(v, limit: int = 220) -> str:
+    v = re.sub(r"\s+", " ", str(v or "")).strip()
+    v = re.sub(r"^[\-•▸▪*]+\s*", "", v)  # leading bullet glyphs (digits kept: "2019: ...")
+    return v if len(v) <= limit else v[:limit - 1].rstrip() + "…"
+
+
+def _normalize_slides(raw_slides: list[dict], topic: str) -> list[dict]:
+    """Canonicalize layouts, validate layout-specific data, enforce story structure and variety."""
+    slides = []
+    for r in raw_slides:
+        if not r.get("title"):
+            continue
+        key = re.sub(r"[^a-z]", "", str(r.get("layout", "")).lower())
+        bullets = [_clean_text(b, 200) for b in (r.get("bullets") or []) if str(b).strip()][:6]
+        sd = {
+            "layout": _LAYOUT_ALIASES.get(key, "content_image"),
+            "kicker": _clean_text(r.get("kicker"), 32),
+            "title": _clean_text(r.get("title"), 120),
+            "subtitle": _clean_text(r.get("subtitle"), 180),
+            "bullets": bullets,
+            "image_keyword": _clean_text(r.get("image_keyword"), 60),
+            "notes": _clean_text(r.get("notes"), 600),
+        }
+        for extra in ("stat", "stats", "quote", "chart", "left", "right"):
+            if r.get(extra):
+                sd[extra] = r[extra]
+        slides.append(sd)
+    if not slides:
+        return []
+
+    n = len(slides)
+    for i, sd in enumerate(slides):
+        lay = sd["layout"]
+        b = sd["bullets"]
+        if i == 0:
+            lay = "title"
+        elif i == n - 1 and n >= 4:
+            lay = "closing"
+        elif lay in ("title", "closing"):
+            lay = "content_image"
+
+        if lay == "bigstat":
+            stat = sd.get("stat") if isinstance(sd.get("stat"), dict) else {}
+            if not str(stat.get("value", "")).strip():
+                m = next((( _STAT_RE.search(x), x) for x in b if _STAT_RE.search(x)), None)
+                if m:
+                    sd["stat"] = {"value": m[0].group(0).strip(), "label": m[1]}
+                    sd["bullets"] = [x for x in b if x != m[1]]
+                else:
+                    lay = "content_image"
+        elif lay == "kpi":
+            stats = [s for s in (sd.get("stats") or []) if isinstance(s, dict) and str(s.get("value", "")).strip()]
+            if len(stats) >= 2:
+                sd["stats"] = stats[:4]
+            elif isinstance(sd.get("stat"), dict):
+                lay = "bigstat"
+            else:
+                lay = "cards"
+        elif lay == "chart":
+            ch = sd.get("chart") if isinstance(sd.get("chart"), dict) else {}
+            pts = [d for d in (ch.get("data") or []) if isinstance(d, dict)
+                   and re.search(r"\d", str(d.get("value", "")))]
+            if len(pts) >= 2:
+                ch["data"] = pts
+                sd["chart"] = ch
+            else:
+                lay = "cards"
+        elif lay == "quote":
+            q = sd.get("quote") if isinstance(sd.get("quote"), dict) else {}
+            if not q.get("text"):
+                if b:
+                    head, _, rest = b[0].partition(" — ")
+                    q = {"text": head.strip('"“” '), "author": rest or (b[1] if len(b) > 1 else "")}
+                else:
+                    q = {"text": sd["title"], "author": ""}
+            sd["quote"] = {"text": _clean_text(q.get("text"), 260), "author": _clean_text(q.get("author"), 60)}
+        elif lay == "comparison":
+            l, rt = sd.get("left"), sd.get("right")
+            if not (isinstance(l, dict) and isinstance(rt, dict) and l.get("points") and rt.get("points")):
+                if len(b) >= 4:
+                    half = len(b) // 2
+                    sd["left"] = {"title": "Today", "points": b[:half]}
+                    sd["right"] = {"title": "Tomorrow", "points": b[half:]}
+                else:
+                    lay = "cards"
+            else:
+                sd["bullets"] = []
+        elif lay == "matrix" and len(b) < 4:
+            lay = "cards"
+
+        if lay in ("cards", "process", "timeline", "bento", "content", "content_image") and len(sd["bullets"]) < 2:
+            if lay not in ("content", "content_image"):
+                lay = "content_image"
+        sd["layout"] = lay
+
+    # Variety pass — never the same layout twice in a row
+    for i in range(1, n):
+        if slides[i]["layout"] == slides[i - 1]["layout"]:
+            nxt = slides[i + 1]["layout"] if i + 1 < n else ""
+            for alt in _ROTATION:
+                if alt not in (slides[i - 1]["layout"], nxt):
+                    slides[i]["layout"] = alt
+                    break
+
+    for sd in slides:
+        if sd["layout"] in IMAGE_LAYOUTS and not sd["image_keyword"]:
+            sd["image_keyword"] = f"{topic} {sd['title']}"[:60]
+        if sd["layout"] not in IMAGE_LAYOUTS:
+            sd["image_keyword"] = ""
+    return slides
+
+
+def _fallback_outline(topic: str, slide_count: int) -> list[dict]:
+    """Offline outline used only when every LLM layer is down."""
+    beats = [
+        ("title", topic, f"A clear, practical briefing on {topic}"),
+        ("agenda", "What we'll cover", ""),
+        ("content_image", f"Why {topic} matters now", ""),
+        ("cards", f"The core ideas behind {topic}", ""),
+        ("process", f"How {topic} works", ""),
+        ("bento", f"Where {topic} creates value", ""),
+        ("comparison", f"Opportunities and risks", ""),
+        ("timeline", f"How {topic} has evolved", ""),
+        ("statement", f"What comes next for {topic}", ""),
+        ("closing", "Key takeaways", f"Thank you"),
+    ]
+    out = []
+    for i in range(slide_count):
+        lay, title, sub = beats[min(i, len(beats) - 2)] if i < slide_count - 1 else beats[-1]
+        out.append({
+            "layout": lay, "title": title, "subtitle": sub, "kicker": "",
+            "bullets": [
+                f"Context: what {topic} is and who it affects",
+                f"Drivers: the forces accelerating {topic}",
+                f"Impact: where {topic} changes outcomes",
+                f"Next step: how to act on {topic}",
+            ],
+            "image_keyword": topic if lay in IMAGE_LAYOUTS else "",
+            "notes": "",
+        })
+    return _normalize_slides(out, topic)
+
+
+def _outline_prompt(topic: str, slide_count: int, custom_instructions: str) -> str:
+    extra = f"\nUser instructions (follow them): {custom_instructions.strip()}\n" if custom_instructions.strip() else ""
+    agenda_rule = "- Slide 2 = Agenda (bullets may be empty — it is auto-filled).\n" if slide_count >= 8 else ""
+    statement_rule = "- Include 1 Statement slide as a dramatic section break.\n" if slide_count >= 7 else ""
+    return (
+        f'Design a {slide_count}-slide presentation on: "{topic}".\n'
+        f"{extra}\n"
+        'Return ONLY a JSON object {"slides": [...]} — no markdown, no commentary.\n\n'
+        "Each slide object:\n"
+        '  "layout": Title | Agenda | Split | Content | Bento | Cards | Process | Timeline | BigStat | KPI | Quote | Comparison | Matrix | Chart | Statement | Closing\n'
+        '  "kicker": 1-3 word UPPERCASE eyebrow label (e.g. "THE SHIFT", "BY THE NUMBERS")\n'
+        '  "title": headline of max 9 words that states the insight, not just the topic '
+        '("Solar is now the cheapest power in history", not "Solar Costs")\n'
+        '  "subtitle": one supporting line, or ""\n'
+        '  "bullets": 3-5 items, each "Short label: one concrete sentence" (max 18 words)\n'
+        '  "image_keyword": 2-5 word concrete, photographable search phrase — only for Title, Split, Bento, Statement; else ""\n'
+        '  "notes": 1-2 sentence speaker notes\n'
+        "Extra fields by layout:\n"
+        '  BigStat: "stat": {"value": "73%", "label": "what the number measures"}\n'
+        '  KPI: "stats": [{"value": "...", "label": "..."}] (3-4 items)\n'
+        '  Quote: "quote": {"text": "...", "author": "Name, role"} — only real, well-known quotes\n'
+        '  Comparison: "left": {"title": "...", "points": [3 items]}, "right": {"title": "...", "points": [3 items]}\n'
+        '  Chart: "chart": {"type": "column|bar|line|doughnut", "title": "...", "data": [{"label": "...", "value": number}] (3-7 items)}\n'
+        '  Timeline: bullets formatted "YEAR or PHASE: event"\n'
+        "  Matrix: exactly 4 bullets, one per quadrant\n\n"
+        "Story & design rules:\n"
+        "- Slide 1 = Title. Last slide = Closing (memorable takeaway title + call to action; bullets = 3 short takeaways).\n"
+        f"{agenda_rule}{statement_rule}"
+        "- Narrative arc: hook → context → key insights → evidence & data → implications → future → action.\n"
+        f"- Never repeat a layout on consecutive slides; use at least {min(max(slide_count - 2, 3), 8)} different layouts.\n"
+        "- Include 1-2 data slides (BigStat / KPI / Chart) using realistic, widely-reported figures, rounded — never false precision.\n"
+        "- Every word must be specific to the topic. No placeholders, no filler like \"Key considerations\".\n"
+        f"- Produce EXACTLY {slide_count} slides.\n"
     )
 
+
+async def generate_presentation_data(topic: str, slide_count: int, custom_instructions: str, design_rules: dict) -> list[dict]:
+    """Ask the LLM for a structured, story-driven deck plan; normalize it for the renderer."""
     messages = [
-        {"role": "system", "content": "You are a professional presentation designer. Output ONLY valid JSON arrays. Never output markdown or explanation."},
-        {"role": "user", "content": prompt}
+        {"role": "system", "content": (
+            "You are Astryx Deck Studio — a world-class presentation strategist and information designer "
+            "(Apple keynote clarity, McKinsey rigor). You write sharp, specific, insight-dense slides. "
+            "Output ONLY valid JSON."
+        )},
+        {"role": "user", "content": _outline_prompt(topic, slide_count, custom_instructions)},
     ]
+    max_tokens = min(12000, 900 + slide_count * 320)
 
-    # Retry up to 3 times with backoff
-    last_error = None
-    for attempt in range(3):
+    best: list[dict] = []
+    for attempt in range(2):
         try:
-            if attempt > 0:
-                await asyncio.sleep(2 ** attempt)  # 2s, 4s backoff
-                logger.info("ppt_data_retry", attempt=attempt + 1)
-
             response = await asyncio.wait_for(
-                lm_client.chat(messages, max_tokens=4096),
-                timeout=120,
+                lm_client.chat(messages, max_tokens=max_tokens, temperature=0.85, reasoning_effort="low"),
+                timeout=90,
             )
-            cleaned = response.strip()
-            # Strip markdown fences if present
-            cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned)
-            cleaned = re.sub(r"\s*```$", "", cleaned)
-            cleaned = cleaned.strip()
-
-            # Try direct parse first
-            try:
-                slides = json.loads(cleaned)
-            except json.JSONDecodeError:
-                # Try to extract JSON array from response
-                match = re.search(r'\[.*\]', cleaned, re.DOTALL)
-                if match:
-                    slides = json.loads(match.group(0))
-                else:
-                    raise ValueError(f"No JSON array found in response: {cleaned[:200]}")
-
-            if not isinstance(slides, list) or len(slides) == 0:
-                raise ValueError("LLM returned empty or non-list result")
-
-            # Validate that we got real content, not placeholders
-            valid_slides = []
-            for s in slides:
-                if isinstance(s, dict) and s.get("title"):
-                    valid_slides.append(s)
-
-            if len(valid_slides) >= slide_count * 0.6:  # At least 60% valid
-                logger.info("ppt_data_generated", slides=len(valid_slides), attempt=attempt + 1)
-                # Pad if needed
-                while len(valid_slides) < slide_count:
-                    valid_slides.append({
-                        "title": f"{topic} — Continued",
-                        "subtitle": "",
-                        "bullets": [f"Additional insights on {topic}", "Further analysis and details", "Key considerations"],
-                        "image_keyword": f"{topic} professional",
-                        "transition": "Morph",
-                        "layout": "ContentImage"
-                    })
-                return valid_slides[:slide_count]
-            else:
-                raise ValueError(f"Only {len(valid_slides)} valid slides out of {slide_count}")
-
+            if response.startswith(_LLM_FAILURE_PREFIXES):
+                logger.error("ppt_outline_llm_unavailable", reply=response[:120])
+                break  # every fallback layer already failed — retrying only burns time
+            slides = _normalize_slides(_extract_slide_objects(response), topic)
+            if len(slides) > len(best):
+                best = slides
+            if len(slides) >= max(3, int(slide_count * 0.7)):
+                logger.info("ppt_outline_generated", slides=len(slides), attempt=attempt + 1)
+                return slides[:slide_count]
+            logger.warning("ppt_outline_too_short", got=len(slides), wanted=slide_count)
         except Exception as e:
-            last_error = e
-            logger.warning("ppt_data_attempt_failed", attempt=attempt + 1, error=str(e))
+            logger.warning("ppt_outline_attempt_failed", attempt=attempt + 1, error=str(e))
 
-    # Final fallback — generate topic-aware content (not "Section X")
-    logger.error("ppt_data_all_retries_failed", error=str(last_error))
-    fallback_titles = [
-        f"{topic}", f"Why {topic} Matters", f"Current State of {topic}",
-        f"Key Benefits of {topic}", f"Challenges in {topic}", f"{topic} — Market Overview",
-        f"How {topic} Works", f"Best Practices for {topic}", f"Case Studies in {topic}",
-        f"Future of {topic}", f"{topic} vs Alternatives", f"Getting Started with {topic}",
-        f"ROI of {topic}", f"Impact of {topic}", f"Trends in {topic}",
-        f"{topic} Strategy", f"Implementing {topic}", f"Scaling {topic}",
-        f"{topic} — Key Takeaways", f"Thank You — {topic}"
-    ]
-    fallback_layouts = ["TitleSlide", "ContentImage", "FullContent", "ContentImage", "GridGrid",
-                        "ContentImage", "Timeline", "ContentImage", "BigStat", "ContentImage",
-                        "Comparison", "ContentImage", "ContentImage", "FullContent", "ContentImage",
-                        "ContentImage", "GridGrid", "ContentImage", "FullContent", "ContentImage"]
-    fallback = []
-    for i in range(slide_count):
-        title = fallback_titles[i % len(fallback_titles)]
-        layout = fallback_layouts[i % len(fallback_layouts)]
-        if i == 0:
-            layout = "TitleSlide"
-        fallback.append({
-            "title": title,
-            "subtitle": f"Exploring the key aspects of {topic}" if i == 0 else "",
-            "bullets": [
-                f"Understanding the fundamentals of {topic}",
-                f"Key insights and data points",
-                f"Strategic implications and next steps"
-            ],
-            "image_keyword": f"{topic} professional photography",
-            "transition": "Morph",
-            "layout": layout
-        })
-    return fallback
+    if len(best) >= 3:
+        return best[:slide_count]
+    logger.error("ppt_outline_using_offline_fallback")
+    return _fallback_outline(topic, slide_count)
 
 
 # ═══════════════════════════════════════════════
@@ -650,23 +903,10 @@ def _find_powerpoint_exe() -> str:
 
 
 def _connect_powerpoint_app():
-    """Connect to PowerPoint via COM (creates instance if needed)."""
+    """Connect to PowerPoint via COM (creates instance if needed) with fast failure."""
     last_error = None
-    for attempt in range(8):
+    for attempt in range(2):
         try:
-            if attempt == 2:
-                # Try to physically start the PowerPoint process if COM Dispatch is slow or blocking
-                logger.info("attempting_physical_powerpoint_launch")
-                try:
-                    exe_path = _find_powerpoint_exe()
-                    if exe_path:
-                        subprocess.Popen([exe_path])
-                    else:
-                        subprocess.Popen(["start", "powerpnt"], shell=True)
-                except Exception as launch_err:
-                    logger.warning("physical_launch_failed", error=str(launch_err))
-                time.sleep(2.5)
-
             try:
                 app = win32com.client.GetActiveObject("PowerPoint.Application")
             except Exception:
@@ -687,7 +927,7 @@ def _connect_powerpoint_app():
             return app
         except Exception as exc:
             last_error = exc
-            time.sleep(1.5)
+            time.sleep(0.5)
     raise RuntimeError(f"Could not connect to PowerPoint: {last_error}")
 
 
@@ -1127,7 +1367,7 @@ def _build_ppt_com(slide_data_list: list[dict], design_rules: dict, font_key: st
                 is_right_layout = (idx % 2 == 1)
                 
                 # For ContentImage layout: clean split with side image panel
-                if has_image and layout_type not in ("fullcontent", "bigstat", "chartslide", "timeline", "gridgrid", "comparison", "carousel", "smartartflow", "foldertabs", "picturegrid", "3dmodel", "panorama"):
+                if has_image and layout_type not in ("fullcontent", "bigstat", "chartslide", "timeline", "gridgrid", "comparison", "carousel", "smartartflow", "foldertabs", "picturegrid", "3dmodel", "panorama", "bentogrid", "executivesummary", "infographicprocess", "quotehero", "matrixquadrant", "roadmapgantt", "teamorpersona"):
                     # ── Add side image panel with offset frame & rounded corners ──
                     img_panel_w, img_panel_h = 420, 360
                     if is_right_layout:
@@ -1505,7 +1745,376 @@ def _build_ppt_com(slide_data_list: list[dict], design_rules: dict, font_key: st
                             logger.warning("smartart_generation_failed", error=str(e))
                             layout_type = "timeline" # Fallback
 
-                    if layout_type == "gridgrid":
+                    elif layout_type == "bentogrid":
+                        # ── ULTRA-PREMIUM BENTO GRID LAYOUT ──
+                        try:
+                            # Hero Card (Left, large: 430w x 350h)
+                            bento_hero = slide.Shapes.AddShape(5, 40, content_top + 5, 430, 350)
+                            bento_hero.Adjustments[1] = 0.05
+                            bento_hero.Fill.Solid()
+                            bento_hero.Fill.ForeColor.RGB = hex_to_bgr("#1e293b") if not is_light else hex_to_bgr("#f8fafc")
+                            bento_hero.Fill.Transparency = 0.1
+                            bento_hero.Line.Visible = -1
+                            bento_hero.Line.ForeColor.RGB = accent_color
+                            bento_hero.Line.Weight = 1.5
+                            bento_hero.Line.Transparency = 0.4
+                            bento_hero.Shadow.Type = 21
+                            bento_hero.Shadow.Visible = -1
+                            bento_hero.Shadow.Blur = 20
+                            bento_hero.Shadow.ForeColor.RGB = hex_to_bgr("#000000")
+                            
+                            # Hero card title & content
+                            hero_tb = slide.Shapes.AddTextbox(1, 60, content_top + 25, 390, 310)
+                            hero_tf = hero_tb.TextFrame
+                            hero_tf.WordWrap = True
+                            hero_p = hero_tf.TextRange
+                            hero_bullet = bullets[0] if bullets else "Core strategic pillar and analytical foundation."
+                            hero_p.Text = f"CORE PILLAR\n\n{hero_bullet}"
+                            hero_p.Font.Name = font_body
+                            hero_p.Font.Size = 20
+                            hero_p.Font.Color.RGB = text_color
+                            hero_p.ParagraphFormat.Alignment = 1
+                            
+                            try:
+                                hero_p.Lines(1).Font.Size = 11
+                                hero_p.Lines(1).Font.Bold = True
+                                hero_p.Lines(1).Font.Color.RGB = accent_color
+                            except: pass
+
+                            if has_image:
+                                try:
+                                    sub_img = slide.Shapes.AddShape(5, 60, content_top + 180, 390, 160)
+                                    sub_img.Adjustments[1] = 0.04
+                                    sub_img.Fill.UserPicture(image_path)
+                                    sub_img.Line.Visible = False
+                                except: pass
+
+                            # 2 Stacked Cards on Right (each 430w x 165h)
+                            bento_right_bullets = bullets[1:3] if len(bullets) > 1 else ["Key operational advantage and core impact.", "Performance metric and strategic outcome."]
+                            for b_i, b_txt in enumerate(bento_right_bullets):
+                                cy = content_top + 5 + (b_i * 185)
+                                sc = slide.Shapes.AddShape(5, 490, cy, 430, 165)
+                                sc.Adjustments[1] = 0.06
+                                sc.Fill.Solid()
+                                sc.Fill.ForeColor.RGB = hex_to_bgr("#1e293b") if not is_light else hex_to_bgr("#ffffff")
+                                sc.Fill.Transparency = 0.15
+                                sc.Line.Visible = -1
+                                sc.Line.ForeColor.RGB = secondary_color if b_i == 0 else accent_color
+                                sc.Line.Weight = 1.2
+                                sc.Line.Transparency = 0.5
+                                sc.Shadow.Type = 21
+                                sc.Shadow.Visible = -1
+                                sc.Shadow.Blur = 15
+
+                                # Card badge
+                                sbadge = slide.Shapes.AddShape(5, 510, cy + 18, 90, 22)
+                                sbadge.Adjustments[1] = 0.5
+                                sbadge.Fill.Solid()
+                                sbadge.Fill.ForeColor.RGB = secondary_color if b_i == 0 else accent_color
+                                sbadge.Line.Visible = False
+                                sbadge_tb = sbadge.TextFrame
+                                sbadge_tb.TextRange.Text = f"INSIGHT 0{b_i+1}"
+                                sbadge_tb.TextRange.Font.Size = 8
+                                sbadge_tb.TextRange.Font.Bold = True
+                                sbadge_tb.TextRange.Font.Color.RGB = hex_to_bgr("#ffffff") if not is_light else hex_to_bgr("#000000")
+                                sbadge_tb.TextRange.ParagraphFormat.Alignment = 2
+
+                                stbox = slide.Shapes.AddTextbox(1, 510, cy + 48, 390, 105)
+                                stbox.TextFrame.WordWrap = True
+                                stbox.TextFrame.TextRange.Text = b_txt
+                                stbox.TextFrame.TextRange.Font.Name = font_body
+                                stbox.TextFrame.TextRange.Font.Size = 17
+                                stbox.TextFrame.TextRange.Font.Color.RGB = text_color
+
+                                eff = slide.TimeLine.MainSequence.AddEffect(sc, 1, 0, 3)
+                                eff.Timing.Duration = 0.5
+                                eff.Timing.TriggerDelayTime = b_i * 0.15
+                        except Exception as e:
+                            logger.warning("bentogrid_failed", error=str(e))
+
+                    elif layout_type == "executivesummary":
+                        # ── EXECUTIVE SUMMARY WITH KPI RIBBON ──
+                        try:
+                            kpi_stats = [
+                                ("99.8%", "Reliability Standard"),
+                                ("4.8x", "Efficiency Multiplier"),
+                                ("<15ms", "Autonomous Latency")
+                            ]
+                            for k_i, (k_val, k_lbl) in enumerate(kpi_stats):
+                                k_x = 40 + (k_i * 300)
+                                k_card = slide.Shapes.AddShape(5, k_x, content_top + 5, 280, 75)
+                                k_card.Adjustments[1] = 0.1
+                                k_card.Fill.Solid()
+                                k_card.Fill.ForeColor.RGB = hex_to_bgr("#1e293b") if not is_light else hex_to_bgr("#f1f5f9")
+                                k_card.Fill.Transparency = 0.2
+                                k_card.Line.Visible = -1
+                                k_card.Line.ForeColor.RGB = accent_color
+                                k_card.Line.Weight = 1.2
+                                k_card.Line.Transparency = 0.5
+                                
+                                k_num = slide.Shapes.AddTextbox(1, k_x + 15, content_top + 10, 250, 38)
+                                k_num.TextFrame.TextRange.Text = k_val
+                                k_num.TextFrame.TextRange.Font.Name = font_title
+                                k_num.TextFrame.TextRange.Font.Size = 24
+                                k_num.TextFrame.TextRange.Font.Bold = True
+                                k_num.TextFrame.TextRange.Font.Color.RGB = accent_color
+                                
+                                k_sub = slide.Shapes.AddTextbox(1, k_x + 15, content_top + 45, 250, 25)
+                                k_sub.TextFrame.TextRange.Text = k_lbl
+                                k_sub.TextFrame.TextRange.Font.Name = font_body
+                                k_sub.TextFrame.TextRange.Font.Size = 10
+                                k_sub.TextFrame.TextRange.Font.Color.RGB = text_color
+                                k_sub.TextFrame.TextRange.Font.Bold = True
+
+                            for c_i in range(2):
+                                cx = 40 + (c_i * 450)
+                                cy = content_top + 95
+                                dcard = slide.Shapes.AddShape(5, cx, cy, 430, 250)
+                                dcard.Adjustments[1] = 0.05
+                                dcard.Fill.Solid()
+                                dcard.Fill.ForeColor.RGB = hex_to_bgr("#111827") if not is_light else hex_to_bgr("#ffffff")
+                                dcard.Fill.Transparency = 0.2
+                                dcard.Line.Visible = -1
+                                dcard.Line.ForeColor.RGB = secondary_color
+                                dcard.Line.Weight = 1.0
+                                dcard.Line.Transparency = 0.4
+                                dcard.Shadow.Type = 21; dcard.Shadow.Visible = -1
+
+                                dtbox = slide.Shapes.AddTextbox(1, cx + 20, cy + 20, 390, 210)
+                                dtbox.TextFrame.WordWrap = True
+                                if c_i == 0:
+                                    dtbox.TextFrame.TextRange.Text = "STRATEGIC OVERVIEW\n\n" + (bullets[0] if bullets else "Foundational strategic insights and architectural readiness.")
+                                else:
+                                    dtbox.TextFrame.TextRange.Text = "DEPLOYMENT MILESTONES\n\n" + (bullets[1] if len(bullets) > 1 else (bullets[0] if bullets else "Structured milestones aligned with target operational objectives."))
+                                dtbox.TextFrame.TextRange.Font.Name = font_body
+                                dtbox.TextFrame.TextRange.Font.Size = 17
+                                dtbox.TextFrame.TextRange.Font.Color.RGB = text_color
+                                try:
+                                    dtbox.TextFrame.TextRange.Lines(1).Font.Size = 12
+                                    dtbox.TextFrame.TextRange.Lines(1).Font.Bold = True
+                                    dtbox.TextFrame.TextRange.Lines(1).Font.Color.RGB = accent_color
+                                except: pass
+                        except Exception as e:
+                            logger.warning("executivesummary_failed", error=str(e))
+
+                    elif layout_type == "infographicprocess":
+                        # ── INFOGRAPHIC PROCESS / JOURNEY ──
+                        try:
+                            num_steps = min(4, max(2, len(bullets)))
+                            step_w = 860 // num_steps
+                            for s_i in range(num_steps):
+                                sx = 50 + (s_i * step_w)
+                                sy = content_top + 15
+                                card_w = step_w - 20
+                                
+                                scard = slide.Shapes.AddShape(5, sx, sy, card_w, 330)
+                                scard.Adjustments[1] = 0.05
+                                scard.Fill.Solid()
+                                scard.Fill.ForeColor.RGB = hex_to_bgr("#1e293b") if not is_light else hex_to_bgr("#f8fafc")
+                                scard.Fill.Transparency = 0.2
+                                scard.Line.Visible = -1
+                                scard.Line.ForeColor.RGB = accent_color if s_i % 2 == 0 else secondary_color
+                                scard.Line.Weight = 1.5
+                                scard.Line.Transparency = 0.5
+                                scard.Shadow.Type = 21; scard.Shadow.Visible = -1
+
+                                snum = slide.Shapes.AddTextbox(1, sx + 15, sy + 15, card_w - 30, 60)
+                                snum.TextFrame.TextRange.Text = f"0{s_i+1}"
+                                snum.TextFrame.TextRange.Font.Name = font_title
+                                snum.TextFrame.TextRange.Font.Size = 42
+                                snum.TextFrame.TextRange.Font.Bold = True
+                                snum.TextFrame.TextRange.Font.Color.RGB = accent_color if s_i % 2 == 0 else secondary_color
+
+                                stag = slide.Shapes.AddShape(5, sx + 15, sy + 80, 85, 20)
+                                stag.Adjustments[1] = 0.5
+                                stag.Fill.Solid()
+                                stag.Fill.ForeColor.RGB = accent_color if s_i % 2 == 0 else secondary_color
+                                stag.Line.Visible = False
+                                stag.TextFrame.TextRange.Text = f"PHASE 0{s_i+1}"
+                                stag.TextFrame.TextRange.Font.Size = 7.5
+                                stag.TextFrame.TextRange.Font.Bold = True
+                                stag.TextFrame.TextRange.Font.Color.RGB = hex_to_bgr("#000000") if is_light else hex_to_bgr("#ffffff")
+                                stag.TextFrame.TextRange.ParagraphFormat.Alignment = 2
+
+                                sbody = slide.Shapes.AddTextbox(1, sx + 15, sy + 115, card_w - 30, 190)
+                                sbody.TextFrame.WordWrap = True
+                                sbody.TextFrame.TextRange.Text = bullets[s_i] if s_i < len(bullets) else "Phase deliverable execution"
+                                sbody.TextFrame.TextRange.Font.Name = font_body
+                                sbody.TextFrame.TextRange.Font.Size = 16
+                                sbody.TextFrame.TextRange.Font.Color.RGB = text_color
+
+                                eff = slide.TimeLine.MainSequence.AddEffect(scard, 1, 0, 3)
+                                eff.Timing.Duration = 0.5
+                                eff.Timing.TriggerDelayTime = s_i * 0.15
+                        except Exception as e:
+                            logger.warning("infographicprocess_failed", error=str(e))
+
+                    elif layout_type == "quotehero":
+                        # ── CINEMATIC QUOTE HERO ──
+                        try:
+                            qglyph = slide.Shapes.AddTextbox(1, 50, content_top - 20, 200, 140)
+                            qglyph.TextFrame.TextRange.Text = "“"
+                            qglyph.TextFrame.TextRange.Font.Name = font_title
+                            qglyph.TextFrame.TextRange.Font.Size = 140
+                            qglyph.TextFrame.TextRange.Font.Bold = True
+                            qglyph.TextFrame.TextRange.Font.Color.RGB = accent_color
+                            qglyph.TextFrame.TextRange.Font.Transparency = 0.5
+                            
+                            quote_text = bullets[0] if bullets else "Pioneering the future through autonomous cognitive design."
+                            qbox = slide.Shapes.AddTextbox(1, 80, content_top + 60, 800, 180)
+                            qbox.TextFrame.WordWrap = True
+                            qp = qbox.TextFrame.TextRange
+                            qp.Text = f'"{quote_text}"'
+                            qp.Font.Name = font_title
+                            qp.Font.Size = 28
+                            qp.Font.Italic = True
+                            qp.Font.Bold = True
+                            qp.Font.Color.RGB = text_color
+                            qp.ParagraphFormat.Alignment = 2
+
+                            author_text = bullets[1] if len(bullets) > 1 else "Executive Perspective"
+                            abadge = slide.Shapes.AddShape(5, 340, content_top + 270, 280, 40)
+                            abadge.Adjustments[1] = 0.5
+                            abadge.Fill.Solid()
+                            abadge.Fill.ForeColor.RGB = accent_color
+                            abadge.Line.Visible = False
+                            abadge.TextFrame.TextRange.Text = f"—  {author_text}  —"
+                            abadge.TextFrame.TextRange.Font.Name = font_body
+                            abadge.TextFrame.TextRange.Font.Size = 12
+                            abadge.TextFrame.TextRange.Font.Bold = True
+                            abadge.TextFrame.TextRange.Font.Color.RGB = hex_to_bgr("#000000") if is_light else hex_to_bgr("#ffffff")
+                            abadge.TextFrame.TextRange.ParagraphFormat.Alignment = 2
+
+                            eff = slide.TimeLine.MainSequence.AddEffect(qbox, 1, 0, 3)
+                            eff.Timing.Duration = 0.8
+                        except Exception as e:
+                            logger.warning("quotehero_failed", error=str(e))
+
+                    elif layout_type == "matrixquadrant":
+                        # ── 2x2 MATRIX QUADRANT ──
+                        try:
+                            qw, qh = 410, 160
+                            q_coords = [
+                                (60, content_top + 10, "HIGH IMPACT / LOW EFFORT", accent_color),
+                                (490, content_top + 10, "HIGH IMPACT / HIGH EFFORT", secondary_color),
+                                (60, content_top + 185, "LOW IMPACT / LOW EFFORT", hex_to_bgr("#64748b")),
+                                (490, content_top + 185, "LOW IMPACT / HIGH EFFORT", hex_to_bgr("#475569"))
+                            ]
+                            for q_i, (qx, qy, q_lbl, q_clr) in enumerate(q_coords):
+                                qcard = slide.Shapes.AddShape(5, qx, qy, qw, qh)
+                                qcard.Adjustments[1] = 0.06
+                                qcard.Fill.Solid()
+                                qcard.Fill.ForeColor.RGB = hex_to_bgr("#1e293b") if not is_light else hex_to_bgr("#f8fafc")
+                                qcard.Fill.Transparency = 0.15
+                                qcard.Line.Visible = -1
+                                qcard.Line.ForeColor.RGB = q_clr
+                                qcard.Line.Weight = 1.2
+                                qcard.Line.Transparency = 0.5
+                                
+                                qtb = slide.Shapes.AddTextbox(1, qx + 15, qy + 12, qw - 30, qh - 24)
+                                qtb.TextFrame.WordWrap = True
+                                qbullet = bullets[q_i] if q_i < len(bullets) else f"Quadrant initiative {q_i+1}"
+                                qtb.TextFrame.TextRange.Text = f"{q_lbl}\n\n{qbullet}"
+                                qtb.TextFrame.TextRange.Font.Name = font_body
+                                qtb.TextFrame.TextRange.Font.Size = 16
+                                qtb.TextFrame.TextRange.Font.Color.RGB = text_color
+                                try:
+                                    qtb.TextFrame.TextRange.Lines(1).Font.Size = 9
+                                    qtb.TextFrame.TextRange.Lines(1).Font.Bold = True
+                                    qtb.TextFrame.TextRange.Lines(1).Font.Color.RGB = q_clr
+                                except: pass
+                        except Exception as e:
+                            logger.warning("matrixquadrant_failed", error=str(e))
+
+                    elif layout_type == "roadmapgantt":
+                        # ── ROADMAP GANTT MILESTONES ──
+                        try:
+                            quarters = [
+                                ("Q1 2026", "COMPLETED", accent_color),
+                                ("Q2 2026", "ACTIVE", secondary_color),
+                                ("Q3 2026", "PLANNED", accent_color),
+                                ("Q4 2026", "VISION", hex_to_bgr("#64748b"))
+                            ]
+                            for r_i, (q_name, q_status, q_clr) in enumerate(quarters):
+                                ry = content_top + 10 + (r_i * 85)
+                                r_row = slide.Shapes.AddShape(5, 50, ry, 860, 72)
+                                r_row.Adjustments[1] = 0.1
+                                r_row.Fill.Solid()
+                                r_row.Fill.ForeColor.RGB = hex_to_bgr("#1e293b") if not is_light else hex_to_bgr("#f8fafc")
+                                r_row.Fill.Transparency = 0.2
+                                r_row.Line.Visible = -1
+                                r_row.Line.ForeColor.RGB = q_clr
+                                r_row.Line.Weight = 1.2
+                                r_row.Line.Transparency = 0.5
+                                
+                                qbadge = slide.Shapes.AddShape(5, 65, ry + 15, 90, 42)
+                                qbadge.Adjustments[1] = 0.2
+                                qbadge.Fill.Solid()
+                                qbadge.Fill.ForeColor.RGB = q_clr
+                                qbadge.Line.Visible = False
+                                qbadge.TextFrame.TextRange.Text = f"{q_name}\n{q_status}"
+                                qbadge.TextFrame.TextRange.Font.Size = 9
+                                qbadge.TextFrame.TextRange.Font.Bold = True
+                                qbadge.TextFrame.TextRange.Font.Color.RGB = hex_to_bgr("#000000") if is_light else hex_to_bgr("#ffffff")
+                                qbadge.TextFrame.TextRange.ParagraphFormat.Alignment = 2
+
+                                rtext = bullets[r_i] if r_i < len(bullets) else f"Key phase objectives and core deliverables for {q_name}."
+                                r_tb = slide.Shapes.AddTextbox(1, 170, ry + 12, 720, 50)
+                                r_tb.TextFrame.WordWrap = True
+                                r_tb.TextFrame.TextRange.Text = rtext
+                                r_tb.TextFrame.TextRange.Font.Name = font_body
+                                r_tb.TextFrame.TextRange.Font.Size = 16
+                                r_tb.TextFrame.TextRange.Font.Color.RGB = text_color
+                        except Exception as e:
+                            logger.warning("roadmapgantt_failed", error=str(e))
+
+                    elif layout_type == "teamorpersona":
+                        # ── TEAM & PERSONA ARCHETYPE ──
+                        try:
+                            n_cards = min(3, max(2, len(bullets)))
+                            card_w = 840 // n_cards
+                            for t_i in range(n_cards):
+                                tx = 60 + (t_i * card_w)
+                                ty = content_top + 15
+                                cw = card_w - 20
+                                tcard = slide.Shapes.AddShape(5, tx, ty, cw, 330)
+                                tcard.Adjustments[1] = 0.06
+                                tcard.Fill.Solid()
+                                tcard.Fill.ForeColor.RGB = hex_to_bgr("#1e293b") if not is_light else hex_to_bgr("#f8fafc")
+                                tcard.Fill.Transparency = 0.2
+                                tcard.Line.Visible = -1
+                                tcard.Line.ForeColor.RGB = accent_color if t_i % 2 == 0 else secondary_color
+                                tcard.Line.Weight = 1.2
+                                tcard.Line.Transparency = 0.5
+                                tcard.Shadow.Type = 21; tcard.Shadow.Visible = -1
+
+                                av = slide.Shapes.AddShape(9, tx + (cw // 2) - 30, ty + 20, 60, 60)
+                                av.Fill.Solid()
+                                av.Fill.ForeColor.RGB = accent_color if t_i % 2 == 0 else secondary_color
+                                av.Line.Visible = False
+
+                                role_names = ["LEAD ARCHITECT", "STRATEGY DIRECTOR", "PRINCIPAL RESEARCHER"]
+                                rbadge = slide.Shapes.AddShape(5, tx + (cw // 2) - 65, ty + 90, 130, 22)
+                                rbadge.Adjustments[1] = 0.5
+                                rbadge.Fill.Solid()
+                                rbadge.Fill.ForeColor.RGB = accent_color if t_i % 2 == 0 else secondary_color
+                                rbadge.Line.Visible = False
+                                rbadge.TextFrame.TextRange.Text = role_names[t_i % len(role_names)]
+                                rbadge.TextFrame.TextRange.Font.Size = 7.5
+                                rbadge.TextFrame.TextRange.Font.Bold = True
+                                rbadge.TextFrame.TextRange.Font.Color.RGB = hex_to_bgr("#000000") if is_light else hex_to_bgr("#ffffff")
+                                rbadge.TextFrame.TextRange.ParagraphFormat.Alignment = 2
+
+                                ttb = slide.Shapes.AddTextbox(1, tx + 15, ty + 125, cw - 30, 185)
+                                ttb.TextFrame.WordWrap = True
+                                ttb.TextFrame.TextRange.Text = bullets[t_i] if t_i < len(bullets) else "Key impact domain and strategic focus."
+                                ttb.TextFrame.TextRange.Font.Name = font_body
+                                ttb.TextFrame.TextRange.Font.Size = 16
+                                ttb.TextFrame.TextRange.Font.Color.RGB = text_color
+                        except Exception as e:
+                            logger.warning("teamorpersona_failed", error=str(e))
+
+                    elif layout_type == "gridgrid":
                         # ── GRID / CARDS LAYOUT ──
                         card_width = 420
                         card_height = 170
@@ -1713,50 +2322,151 @@ async def run_in_dedicated_sta_thread_async(func, *args, **kwargs):
     return await future
 
 
+def _open_presentation_in_powerpoint(output_path: str) -> bool:
+    """Launch PowerPoint desktop app with the presentation file visibly on the user's screen."""
+    opened = False
+    exe = _find_powerpoint_exe()
+    if exe and os.path.exists(exe):
+        try:
+            subprocess.Popen([exe, output_path])
+            logger.info("launched_powerpoint_exe", exe=exe, file=output_path)
+            opened = True
+        except Exception as e:
+            logger.warning("failed_to_launch_powerpoint_exe", error=str(e))
+
+    if not opened:
+        try:
+            os.startfile(output_path)
+            logger.info("os_startfile_success", file=output_path)
+            opened = True
+        except Exception as e:
+            logger.warning("os_startfile_failed", error=str(e))
+            try:
+                subprocess.Popen(["cmd", "/c", "start", "", output_path], shell=True)
+                opened = True
+            except Exception:
+                pass
+
+    # Give PowerPoint a brief moment to create its desktop window, then bring to front
+    time.sleep(1.0)
+    _bring_powerpoint_to_front()
+
+    # Enable voice control for presentation navigation ("next", "previous", "end")
+    try:
+        from core.presentation_controller import presentation_controller
+        presentation_controller.enable_voice_control()
+    except Exception:
+        pass
+
+    return opened
+
+
+def _image_cache_path(keyword: str) -> str:
+    base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    safe_name = re.sub(r'[^\w\-]', '_', keyword.lower())
+    return os.path.join(base_dir, "data", "temp_images", f"{safe_name}.jpg")
+
+
+def _render_and_open(slide_data_list: list[dict], topic: str, layout_key: str, images: dict[str, str],
+                     direction: str, style: dict, fonts: dict) -> str:
+    """Render the deck with the premium python-pptx renderer, save it, and open it in PowerPoint."""
+    from core.deck_renderer import render_deck
+
+    base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    save_dir = os.path.join(base_dir, "data", "presentations")
+    os.makedirs(save_dir, exist_ok=True)
+    slug = re.sub(r'[^\w\-]', '_', topic.lower())[:30]
+    output_path = os.path.abspath(os.path.join(save_dir, f"{slug}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.pptx"))
+
+    render_deck(
+        slide_data_list,
+        deck_title=slide_data_list[0].get("title") or topic,
+        style=style,
+        fonts=fonts,
+        layout_key=layout_key,
+        direction=direction,
+        images=images,
+        output_path=output_path,
+        date_label=datetime.now().strftime("%B %Y").upper(),
+    )
+    logger.info("pptx_saved_successfully", path=output_path)
+    _open_presentation_in_powerpoint(output_path)
+    return output_path
+
+
 # ═══════════════════════════════════════════════
 # Public API
 # ═══════════════════════════════════════════════
 
+IMAGE_BUDGET_S = 9.0
+
+
 async def generate_ppt(
     topic: str,
     slide_count: int = 6,
-    font_key: str = "segoe-ui",
-    layout_key: str = "neon-dark",
-    custom_instructions: str = ""
+    font_key: str = "auto",
+    layout_key: str = "auto",
+    custom_instructions: str = "",
+    design_key: str = "auto",
 ) -> str:
-    """Full pipeline: plan slides, download images silently, then build LIVE and preview."""
-    logger.info("generating_presentation", topic=topic, slides=slide_count, font=font_key, layout=layout_key)
-
-    # Clamp slide count
+    """Full pipeline: plan the story, fetch images in parallel, render the deck, open in PowerPoint."""
+    started = time.perf_counter()
     slide_count = max(3, min(slide_count, 35))
+    direction, style, fonts = resolve_design(topic, custom_instructions, design_key, layout_key, font_key)
+    logger.info("generating_presentation", topic=topic, slides=slide_count, font=font_key, layout=layout_key,
+                direction=direction)
 
-    # Phase 1 — Silent: Load trend styles
     from core.trend_learner import get_current_styles
     design_rules = await get_current_styles()
 
-    # Phase 1 — Silent: LLM slide outline
+    # Phase 1 — LLM story outline
     slide_data = await generate_presentation_data(topic, slide_count, custom_instructions, design_rules)
-    logger.info("presentation_outline_built", slides=len(slide_data))
+    t_outline = time.perf_counter() - started
 
-    # Phase 1 — Silent: Download all images in parallel
-    download_tasks = []
-    for s in slide_data:
-        keyword = s.get("image_keyword", "")
-        if keyword:
-            download_tasks.append(download_unsplash_image(keyword))
-    if download_tasks:
-        results = await asyncio.gather(*download_tasks, return_exceptions=True)
-        success_count = sum(1 for r in results if isinstance(r, str) and r)
-        logger.info("images_downloaded", total=len(download_tasks), success=success_count)
+    # Phase 2 — images, only for slides whose layout shows one; deduped and time-boxed
+    keywords = list(dict.fromkeys(s["image_keyword"] for s in slide_data if s.get("image_keyword")))
+    if keywords:
+        tasks = [asyncio.ensure_future(download_unsplash_image(k)) for k in keywords]
+        done, pending = await asyncio.wait(tasks, timeout=IMAGE_BUDGET_S)
+        for p in pending:
+            p.cancel()
+        logger.info("images_downloaded", total=len(keywords), finished=len(done), timed_out=len(pending))
+    images = {}
+    for k in keywords:
+        path = _image_cache_path(k)
+        if os.path.exists(path) and os.path.getsize(path) > 5000:
+            images[k] = path
 
-    # Phase 2+3 — Visible: Launch PowerPoint and build slides live, then preview in dedicated STA thread
-    result = await run_in_dedicated_sta_thread_async(_build_ppt_com, slide_data, design_rules, font_key, layout_key)
-    return result
+    # Phase 3 — render + open off the event loop (file I/O, image processing, app launch)
+    try:
+        output_path = await asyncio.to_thread(_render_and_open, slide_data, topic, layout_key, images,
+                                              direction, style, fonts)
+    except Exception as e:
+        logger.error("pptx_generator_error", error=str(e))
+        return f"Error creating presentation: {e}"
+
+    elapsed = time.perf_counter() - started
+    logger.info("presentation_complete", seconds=round(elapsed, 1), outline_s=round(t_outline, 1),
+                slides=len(slide_data), images=len(images))
+    layouts = len({s["layout"] for s in slide_data})
+    from core.deck_renderer import DIRECTIONS
+    return (
+        f"Presentation on '{topic}' is ready in the {DIRECTIONS[direction]['label']} art direction — "
+        f"{len(slide_data)} slides, {layouts} distinct layouts, "
+        f"{len(images)} photos, built in {elapsed:.0f}s. It is open in PowerPoint "
+        f"(Morph transitions and speaker notes included).\nSaved file: {output_path}"
+    )
 
 
 def get_available_fonts() -> list[dict]:
     """Return list of available font options for the frontend."""
     return [{"key": k, "title": v["title"], "body": v["body"]} for k, v in TRENDY_FONTS.items()]
+
+
+def get_available_designs() -> list[dict]:
+    """Art directions for the frontend."""
+    from core.deck_renderer import DIRECTIONS
+    return [{"key": k, "label": v["label"], "desc": v["desc"]} for k, v in DIRECTIONS.items()]
 
 
 def get_available_layouts() -> list[dict]:

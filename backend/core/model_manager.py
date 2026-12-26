@@ -10,7 +10,6 @@ from typing import Callable, Awaitable
 import httpx
 import structlog
 
-from llama_cpp import Llama
 from pathlib import Path
 import os
 import psutil
@@ -40,6 +39,8 @@ class ModelSwapManager:
         self._last_specialist_use: float = 0.0
         self._listeners: list[Callable[[str, SwapState, float], Awaitable[None]]] = []
         self._cooldown_task: asyncio.Task[None] | None = None
+        # Set by local_runtime: the offline model stays loaded instead of cooling down to DEFAULT_MODEL
+        self.pinned_model: str = ""
 
     def on_swap_event(self, callback: Callable[[str, SwapState, float], Awaitable[None]]) -> None:
         """Register a listener for model swap state changes."""
@@ -57,8 +58,9 @@ class ModelSwapManager:
 
     async def ensure_model(self, required_model: str) -> bool:
         """Ensure the required model is loaded. Swaps if necessary."""
-        # Bypass native loading for cloud API models (Groq/OpenAI/etc)
-        if required_model.startswith("llama-") or required_model.startswith("mixtral") or required_model.startswith("gemma2"):
+        # Cloud ids ("openai/gpt-oss-20b") and names with no GGUF on disk are served elsewhere.
+        # (This used to skip anything starting with "qwen"/"llama"/"gemma" — which included every local model.)
+        if "/" in required_model or self._gguf_path(required_model) is None:
             logger.info("bypassing_swap_for_api_model", model=required_model)
             return True
 
@@ -81,7 +83,7 @@ class ModelSwapManager:
                 await self._notify(required_model, SwapState.READY, 1.0)
 
                 # Schedule cooldown swap back to default if this is a specialist model
-                if required_model != settings.DEFAULT_MODEL:
+                if required_model != settings.DEFAULT_MODEL and required_model != self.pinned_model:
                     self._schedule_cooldown()
 
                 logger.info("model_swap_complete", model=required_model)
@@ -91,9 +93,25 @@ class ModelSwapManager:
 
             return success
 
-    def _find_model_file(self, model_id: str) -> Path | None:
-        """Not used when connecting to LM Studio. Returns dummy path."""
-        return Path(settings.LOCAL_MODELS_DIR) / f"{model_id}.gguf"
+    @staticmethod
+    def _gguf_path(model_id: str) -> Path | None:
+        root = Path(settings.LOCAL_MODELS_DIR)
+        direct = root / f"{model_id}.gguf"
+        if direct.exists():
+            return direct
+        want = f"{model_id}.gguf".lower()
+        return next((p for p in root.glob("**/*.gguf") if p.name.lower() == want), None) if root.exists() else None
+
+    async def unload(self) -> None:
+        """Free the in-process model (local_runtime calls this once the connection is back)."""
+        async with self._lock:
+            if self.llm is not None:
+                logger.info("unloading_model", model=self.current_model)
+                self.llm = None
+                self.current_model = ""
+                import gc
+                await asyncio.to_thread(gc.collect)
+                await self._notify("", SwapState.IDLE, 0.0)
 
     async def _load_model(self, model_id: str) -> bool:
         """Load the model natively using llama-cpp-python if the file exists, otherwise simulate loading for LM Studio."""
@@ -105,23 +123,20 @@ class ModelSwapManager:
                 logger.info("unloading_previous_model", model=self.current_model)
                 self.llm = None
                 import gc
-                gc.collect()
+                await asyncio.to_thread(gc.collect)
 
-            # Find the model file
-            model_path = Path(settings.LOCAL_MODELS_DIR) / f"{model_id}.gguf"
-            if not model_path.exists():
-                # Search recursively inside the local models directory
-                for path in Path(settings.LOCAL_MODELS_DIR).glob(f"**/{model_id}.gguf"):
-                    model_path = path
-                    break
-
-            if model_path.exists():
+            model_path = self._gguf_path(model_id)
+            if model_path is not None:
                 logger.info("loading_gguf_natively", path=str(model_path))
                 def load():
+                    # Imported lazily: llama_cpp costs seconds at startup and is only needed
+                    # when every cloud layer has failed.
+                    from llama_cpp import Llama
+                    threads =min(4, max(1, psutil.cpu_count(logical=False) or 4))
                     return Llama(
                         model_path=str(model_path),
-                        n_ctx=2048,
-                        n_threads=max(1, psutil.cpu_count(logical=False) or 4),
+                        n_ctx=settings.LOCAL_CONTEXT,   # 2048 couldn't hold Astryx's system prompt
+                        n_threads=threads,
                         n_gpu_layers=0, # CPU-only safe default
                         verbose=False
                     )
@@ -150,6 +165,8 @@ class ModelSwapManager:
 
         # Only swap back if no recent specialist use
         elapsed = time.time() - self._last_specialist_use
+        if self.pinned_model and self.current_model == self.pinned_model:
+            return
         if elapsed >= settings.MODEL_SWAP_COOLDOWN_S and self.current_model != settings.DEFAULT_MODEL:
             logger.info("cooldown_swap_to_default", from_model=self.current_model)
             await self.ensure_model(settings.DEFAULT_MODEL)

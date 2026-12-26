@@ -33,7 +33,7 @@ export function BootSequence({ onComplete }: { onComplete: () => void }) {
   useEffect(() => {
     if (step === 6 && !hasPlayedExit.current) {
       hasPlayedExit.current = true
-      audioEngine.playBootSequence()
+      audioEngine.playBootCompletion()
       setTimeout(onComplete, 600)
     }
   }, [step, onComplete])

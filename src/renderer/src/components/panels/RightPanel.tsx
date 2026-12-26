@@ -5,8 +5,14 @@ import { audioEngine } from '@/utils/AudioEngine'
 import { LabsTab } from './LabsTab'
 import { AntigravityIDETab } from './AntigravityIDETab'
 import { GoatDashboardTab } from './GoatDashboardTab'
+import { MemoryDiaryTab } from './MemoryDiaryTab'
+import { NutritionTab } from './NutritionTab'
+import { MCPServerTab } from './MCPServerTab'
+import { PersonalTab } from './PersonalTab'
+import { ProtocolsTab } from './ProtocolsTab'
+import { InsightsTab } from './InsightsTab'
 
-type RightTab = 'dialogue' | 'memory' | 'suggestions' | 'trackers' | 'news' | 'labs' | 'ide' | 'goat'
+type RightTab = 'dialogue' | 'memory' | 'suggestions' | 'trackers' | 'news' | 'labs' | 'ide' | 'goat' | 'diary' | 'nutrition' | 'mcp' | 'personal' | 'protocols' | 'insights'
 
 export function RightPanel(): React.JSX.Element {
   const activeTab = useJarvisStore((s) => s.activeTab)
@@ -14,14 +20,19 @@ export function RightPanel(): React.JSX.Element {
   const isRightExpanded = useJarvisStore((s) => s.isRightExpanded)
   
   const tabs: { id: RightTab; label: string }[] = [
-    { id: 'dialogue', label: 'DIALOGUE' },
-    { id: 'trackers', label: 'OPERATIONS' },
-    { id: 'news', label: 'DAILY' },
-    { id: 'memory', label: 'MEMORY' },
-    { id: 'suggestions', label: 'SUGGEST' },
-    { id: 'labs', label: 'LABS ⚡' },
-    { id: 'ide', label: 'ANTIGRAVITY IDE 🚀' },
-    { id: 'goat', label: 'CR7 GOAT 👑' }
+    { id: 'personal', label: 'Personal' },
+    { id: 'protocols', label: 'Protocols' },
+    { id: 'insights', label: 'Insights' },
+    { id: 'trackers', label: 'Operations' },
+    { id: 'diary', label: 'Diary' },
+    { id: 'nutrition', label: 'Health' },
+    { id: 'mcp', label: 'MCP' },
+    { id: 'news', label: 'Daily' },
+    { id: 'memory', label: 'Memory' },
+    { id: 'suggestions', label: 'Suggest' },
+    { id: 'labs', label: 'Labs' },
+    { id: 'ide', label: 'IDE' },
+    { id: 'goat', label: 'CR7 GOAT' }
   ]
 
   const handleTabClick = (tabId: RightTab): void => {
@@ -32,7 +43,7 @@ export function RightPanel(): React.JSX.Element {
   return (
     <div className="panel-luxury h-full flex flex-col pointer-events-auto shadow-[0_20px_40px_rgba(0,0,0,0.4)]" id="right-panel">
       <div className="flex border-b border-white/10 px-2 bg-transparent justify-between items-center shrink-0">
-        <div className="flex overflow-x-auto select-none no-scrollbar">
+        <div className="flex gap-0.5 overflow-x-auto select-none no-scrollbar">
           {tabs.map((tab) => (
             <button
               key={tab.id}
@@ -50,10 +61,10 @@ export function RightPanel(): React.JSX.Element {
             useJarvisStore.getState().setIsRightExpanded(!isRightExpanded)
           }}
           onMouseEnter={() => audioEngine.playHover()}
-          className="mr-3 shrink-0 font-mono text-[9px] tracking-[0.2em] px-2 py-1 rounded border border-white/10 hover:border-white/30 bg-white/5 text-white/60 hover:text-white transition-all cursor-pointer flex items-center gap-1.5"
+          className="ui-btn mr-1 ml-2 shrink-0 py-1"
           title={isRightExpanded ? "Collapse Panel" : "Expand Panel"}
         >
-          <span>{isRightExpanded ? 'COLLAPSE' : 'EXPAND'}</span>
+          <span>{isRightExpanded ? 'Collapse' : 'Expand'}</span>
           <span className="text-[10px]">⛶</span>
         </button>
       </div>
@@ -71,8 +82,13 @@ export function RightPanel(): React.JSX.Element {
             transition={{ duration: 0.15 }}
             className="flex-1 overflow-hidden relative z-10 flex flex-col min-h-0"
           >
-            {activeTab === 'dialogue' && <DialogueTab />}
+            {activeTab === 'personal' && <PersonalTab />}
+            {activeTab === 'protocols' && <ProtocolsTab />}
+            {activeTab === 'insights' && <InsightsTab />}
             {activeTab === 'trackers' && <TrackersTab />}
+            {activeTab === 'diary' && <MemoryDiaryTab />}
+            {activeTab === 'nutrition' && <NutritionTab />}
+            {activeTab === 'mcp' && <MCPServerTab />}
             {activeTab === 'news' && <NewsNewspaperView />}
             {activeTab === 'memory' && <MemoryTab />}
             {activeTab === 'suggestions' && <SuggestionsTab />}
@@ -104,387 +120,6 @@ function parseMarkdownTable(md: string) {
     })
     return obj
   })
-}
-
-/* ═══════════════════ CLEAN DIALOGUE TEXT HELPERS ═══════════════════ */
-
-function parseInlineElements(text: string): React.ReactNode[] {
-  const parts: React.ReactNode[] = [];
-  const regex = /(\*\*|`)(.*?)\1/g;
-  let lastIndex = 0;
-  let match;
-
-  while ((match = regex.exec(text)) !== null) {
-    const textBefore = text.substring(lastIndex, match.index);
-    if (textBefore) {
-      parts.push(textBefore);
-    }
-
-    const type = match[1];
-    const content = match[2];
-
-    if (type === '**') {
-      parts.push(<strong key={`b-${match.index}`} className="font-bold text-cyan-200">{content}</strong>);
-    } else if (type === '`') {
-      parts.push(
-        <code key={`code-in-${match.index}`} className="bg-black/40 border border-white/10 px-1 py-0.5 rounded text-[11.5px] font-mono text-cyan-300 mx-0.5">
-          {content}
-        </code>
-      );
-    }
-
-    lastIndex = regex.lastIndex;
-  }
-
-  const remaining = text.substring(lastIndex);
-  if (remaining) {
-    parts.push(remaining);
-  }
-
-  return parts;
-}
-
-function parseInlineMarkdownAndBlocks(text: string): React.ReactNode[] {
-  const lines = text.split('\n');
-  const rendered: React.ReactNode[] = [];
-
-  lines.forEach((line, index) => {
-    const trimmed = line.trim();
-
-    if (trimmed.startsWith('### ')) {
-      rendered.push(
-        <h3 key={`h3-${index}`} className="text-cyan-400 font-bold text-[14px] mt-3 mb-1 tracking-wider uppercase border-b border-cyan-500/10 pb-0.5">
-          {parseInlineElements(trimmed.substring(4))}
-        </h3>
-      );
-    } else if (trimmed.startsWith('## ')) {
-      rendered.push(
-        <h2 key={`h2-${index}`} className="text-cyan-300 font-bold text-[15px] mt-4 mb-1.5 tracking-wider uppercase border-b border-cyan-500/20 pb-1">
-          {parseInlineElements(trimmed.substring(3))}
-        </h2>
-      );
-    } else if (trimmed.startsWith('# ')) {
-      rendered.push(
-        <h1 key={`h1-${index}`} className="text-cyan-200 font-extrabold text-[16px] mt-4 mb-2 tracking-widest uppercase border-b border-cyan-500/30 pb-1">
-          {parseInlineElements(trimmed.substring(2))}
-        </h1>
-      );
-    } else if (trimmed.startsWith('- ') || trimmed.startsWith('* ')) {
-      rendered.push(
-        <div key={`li-${index}`} className="flex items-start gap-2 my-1 pl-2 text-[13px] text-white/90">
-          <span className="text-cyan-400 select-none mt-[3px]">▪</span>
-          <span className="leading-relaxed">{parseInlineElements(trimmed.substring(2))}</span>
-        </div>
-      );
-    } else if (trimmed === '') {
-      rendered.push(<div key={`br-${index}`} className="h-2" />);
-    } else {
-      rendered.push(
-        <p key={`p-${index}`} className="text-[13px] leading-relaxed tracking-wide text-white/90 my-1">
-          {parseInlineElements(line)}
-        </p>
-      );
-    }
-  });
-
-  return rendered;
-}
-
-function renderMarkdown(text: string) {
-  if (!text) return null;
-
-  const parts: React.ReactNode[] = [];
-  const regex = /```(\w*)\n([\s\S]*?)(?:```|$)/g;
-  let lastIndex = 0;
-  let match;
-
-  while ((match = regex.exec(text)) !== null) {
-    const textBefore = text.substring(lastIndex, match.index);
-    if (textBefore) {
-      parts.push(...parseInlineMarkdownAndBlocks(textBefore));
-    }
-
-    const lang = match[1] || 'code';
-    const code = match[2];
-
-    parts.push(
-      <div key={`code-${match.index}`} className="my-3 border border-cyan-500/30 rounded-lg overflow-hidden bg-black/60 shadow-[0_0_20px_rgba(0,212,255,0.05)] font-mono w-full">
-        <div className="flex justify-between items-center bg-black/80 px-3 py-1.5 border-b border-white/10 text-[10px] text-white/50 tracking-wider">
-          <span>{lang.toUpperCase()}</span>
-          <button
-            onClick={(e) => {
-              e.stopPropagation();
-              navigator.clipboard.writeText(code.trim());
-              audioEngine.playSuccess();
-            }}
-            className="hover:text-cyan-400 transition-colors cursor-pointer"
-          >
-            COPY
-          </button>
-        </div>
-        <pre className="p-3 overflow-x-auto text-xs text-cyan-100/90 leading-relaxed max-w-full">
-          <code>{code}</code>
-        </pre>
-      </div>
-    );
-
-    lastIndex = regex.lastIndex;
-  }
-
-  const remainingText = text.substring(lastIndex);
-  if (remainingText) {
-    parts.push(...parseInlineMarkdownAndBlocks(remainingText));
-  }
-
-  return parts;
-}
-
-interface CleanDialogueTextProps {
-  content: string;
-  isStreaming?: boolean;
-}
-
-function CleanDialogueText({ content, isStreaming }: CleanDialogueTextProps): React.JSX.Element {
-  const systemLogs: { type: 'result' | 'error'; content: string }[] = [];
-  
-  const systemRegex = /\[System (Result|Error): ([\s\S]*?)\]/g;
-  let cleanedContent = content;
-  let match;
-  
-  while ((match = systemRegex.exec(content)) !== null) {
-    systemLogs.push({
-      type: match[1].toLowerCase() as 'result' | 'error',
-      content: match[2].trim()
-    });
-  }
-  
-  cleanedContent = cleanedContent.replace(/\[System (Result|Error): ([\s\S]*?)\]/g, '').trim();
-  cleanedContent = cleanedContent.replace(/<[A-Z_]+>[\s\S]*?<\/[A-Z_]+>/g, '').trim();
-
-  return (
-    <div className="space-y-3 w-full">
-      {cleanedContent ? (
-        <div className="dialogue-markdown-body text-left">
-          {renderMarkdown(cleanedContent)}
-        </div>
-      ) : (
-        !isStreaming && systemLogs.length > 0 && (
-          <span className="text-[11px] font-mono text-cyan-400/60 uppercase tracking-widest animate-pulse block text-left">
-            ⚡ Action execution logs
-          </span>
-        )
-      )}
-      
-      {isStreaming && (
-        <span className="inline-block w-2 h-2 bg-white rounded-full ml-1 animate-pulse shadow-[0_0_8px_rgba(255,255,255,0.8)]" />
-      )}
-
-      {systemLogs.length > 0 && (
-        <div className="mt-3 space-y-2 pt-2 border-t border-white/5 w-full">
-          {systemLogs.map((log, idx) => (
-            <details
-              key={`sys-log-${idx}`}
-              className="group border border-white/5 rounded-lg overflow-hidden bg-black/40 backdrop-blur-md transition-all duration-300 hover:border-cyan-500/20 w-full"
-              onClick={(e) => {
-                e.stopPropagation();
-                audioEngine.playClick();
-              }}
-            >
-              <summary className="flex justify-between items-center px-3 py-2 cursor-pointer font-mono text-[10px] text-white/40 group-hover:text-cyan-300 transition-colors select-none list-none [&::-webkit-details-marker]:hidden w-full">
-                <span className="flex items-center gap-1.5">
-                  <span className={`w-1.5 h-1.5 rounded-full ${log.type === 'error' ? 'bg-red-500 animate-pulse' : 'bg-cyan-500'}`} />
-                  {log.type === 'error' ? 'SYSTEM ERROR DETECTED' : 'SYSTEM LOGS'}
-                </span>
-                <span className="font-mono text-[8px] border border-white/10 group-hover:border-cyan-500/30 px-1 py-0.5 rounded transition-all">
-                  CLICK TO VIEW
-                </span>
-              </summary>
-              <div className="px-3 pb-3 pt-1 border-t border-white/5 bg-black/60 w-full">
-                <pre className="font-mono text-[11px] leading-relaxed text-left text-cyan-100/70 overflow-x-auto whitespace-pre-wrap max-h-40 max-w-full selection:bg-cyan-500/20">
-                  {log.content}
-                </pre>
-              </div>
-            </details>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-/* ═══════════════════ DIALOGUE TAB ═══════════════════ */
-
-function DialogueTab(): React.JSX.Element {
-  const messages = useJarvisStore((s) => s.messages)
-  const orbState = useJarvisStore((s) => s.orbState)
-  const scrollRef = useRef<HTMLDivElement>(null)
-  
-  const [editingId, setEditingId] = useState<string | null>(null)
-  const [editText, setEditText] = useState('')
-
-  const isExecuting = orbState === 'processing' || orbState === 'speaking' || orbState === 'executing'
-
-  const handleStopExecution = (): void => {
-    audioEngine.playAlert()
-    useJarvisStore.getState().sendWsMessage('stop_execution', {})
-  }
-
-  useEffect(() => {
-    if (scrollRef.current) {
-      scrollRef.current.scrollTop = scrollRef.current.scrollHeight
-    }
-  }, [messages])
-
-  const handleCopy = (content: string): void => {
-    audioEngine.playSuccess()
-    navigator.clipboard.writeText(content)
-  }
-
-  const handleStartEdit = (id: string, content: string): void => {
-    audioEngine.playClick()
-    setEditingId(id)
-    setEditText(content)
-  }
-
-  const handleSaveEdit = (id: string): void => {
-    if (editText.trim()) {
-      audioEngine.playClick()
-      useJarvisStore.getState().updateMessage(id, editText.trim())
-      useJarvisStore.getState().truncateMessagesFromId(id)
-      useJarvisStore.getState().sendWsMessage('chat', { message: editText.trim() })
-      setEditingId(null)
-    }
-  }
-
-  if (messages.length === 0) {
-    return (
-      <div className="flex flex-col items-center justify-center h-full text-white/40">
-        <div className="w-20 h-20 border border-white/10 rounded-full flex items-center justify-center mb-6 shadow-[0_0_30px_rgba(255,255,255,0.05)] backdrop-blur-md">
-          <div className="w-12 h-12 border-[1px] border-white/20 rounded-full flex items-center justify-center animate-[pulse_4s_ease-in-out_infinite]">
-            <div className="w-4 h-4 bg-white/30 rounded-full shadow-[0_0_10px_rgba(255,255,255,0.5)]" />
-          </div>
-        </div>
-        <span className="font-body text-xs tracking-[0.2em] text-white/50">Listening...</span>
-      </div>
-    )
-  }
-
-  return (
-    <div className="relative flex-1 flex flex-col min-h-0">
-      <div ref={scrollRef} className="space-y-6 flex-1 overflow-y-auto p-4 pr-3 font-body pb-4 min-h-0">
-        {messages.filter((m) => m.role !== 'system').map((msg, i) => (
-          <motion.div
-            key={msg.id}
-            initial={{ opacity: 0, y: 15, scale: 0.98 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            transition={{ type: "spring", stiffness: 300, damping: 30, delay: i * 0.05 }}
-            className={`flex w-full ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}
-          >
-            {msg.role === 'user' ? (
-              <div className="flex flex-col max-w-[85%] items-end group w-full">
-                {editingId === msg.id ? (
-                  <div className="w-full flex flex-col gap-2 bg-white/10 backdrop-blur-xl border border-white/20 p-3 rounded-2xl rounded-tr-sm">
-                    <textarea
-                      value={editText}
-                      onChange={(e) => setEditText(e.target.value)}
-                      className="w-full bg-black/30 border border-white/10 rounded-lg p-2 text-[13px] text-white font-light focus:outline-none focus:border-white/30 resize-none h-20"
-                      onKeyDown={(e) => {
-                        if (e.key !== 'Enter' || e.shiftKey) {
-                          audioEngine.playKeyboardTyping();
-                        }
-                      }}
-                    />
-                    <div className="flex gap-2 justify-end">
-                      <button
-                        onClick={() => setEditingId(null)}
-                        className="px-3 py-1 font-mono text-[9px] tracking-widest border border-white/10 hover:border-white/20 rounded hover:bg-white/5 cursor-pointer text-white/60"
-                        onMouseEnter={() => audioEngine.playHover()}
-                      >
-                        CANCEL
-                      </button>
-                      <button
-                        onClick={() => handleSaveEdit(msg.id)}
-                        className="px-3 py-1 font-mono text-[9px] tracking-widest border border-white/30 bg-white/10 hover:bg-white/20 rounded cursor-pointer text-white font-bold"
-                        onMouseEnter={() => audioEngine.playHover()}
-                      >
-                        SAVE
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <>
-                    <div className="bg-white/10 backdrop-blur-xl border border-white/20 text-white/90 px-4 py-3 rounded-2xl rounded-tr-sm shadow-[0_4px_20px_rgba(0,0,0,0.1)] relative">
-                      <p className="text-[13px] tracking-wide font-light leading-relaxed whitespace-pre-wrap">
-                        {msg.content}
-                      </p>
-                    </div>
-                    <div className="flex gap-2 items-center mt-1 mr-1 opacity-40 group-hover:opacity-100 transition-opacity">
-                      <button
-                        onClick={() => handleCopy(msg.content)}
-                        className="text-[9px] font-mono tracking-wider text-white/40 hover:text-white transition-colors cursor-pointer"
-                        title="Copy message"
-                        onMouseEnter={() => audioEngine.playHover()}
-                      >
-                        COPY
-                      </button>
-                      <span className="text-white/20">|</span>
-                      <button
-                        onClick={() => handleStartEdit(msg.id, msg.content)}
-                        className="text-[9px] font-mono tracking-wider text-white/40 hover:text-white transition-colors cursor-pointer"
-                        title="Edit message"
-                        onMouseEnter={() => audioEngine.playHover()}
-                      >
-                        EDIT
-                      </button>
-                      <span className="text-white/20">|</span>
-                      <span className="text-[9px] text-white/30">{new Date(msg.timestamp).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}</span>
-                    </div>
-                  </>
-                )}
-              </div>
-            ) : (
-              <div className="flex flex-col max-w-[85%] items-start group w-full">
-                <div className="bg-gradient-to-br from-[rgba(0,212,255,0.15)] to-[rgba(0,100,255,0.05)] backdrop-blur-2xl border border-[rgba(0,212,255,0.3)] text-white px-4 py-3 rounded-2xl rounded-tl-sm shadow-[0_8px_32px_rgba(0,0,0,0.2),inset_0_1px_0_rgba(255,255,255,0.2)] relative overflow-hidden w-full">
-                  <div className="absolute top-0 left-0 w-full h-1/2 bg-gradient-to-b from-white/10 to-transparent pointer-events-none" />
-                  <div className="relative z-10 w-full">
-                    <CleanDialogueText content={msg.content} isStreaming={msg.isStreaming} />
-                  </div>
-                </div>
-                <div className="flex gap-2 items-center mt-1 ml-1 opacity-40 group-hover:opacity-100 transition-opacity">
-                  <span className="text-[9px] text-white/30">{new Date(msg.timestamp).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}</span>
-                  {msg.model && (
-                    <span className="text-[8px] text-[rgba(0,212,255,0.6)] border border-[rgba(0,212,255,0.2)] px-1.5 py-0.5 rounded-full backdrop-blur-md">{msg.model}</span>
-                  )}
-                  <span className="text-white/20">|</span>
-                  <button
-                    onClick={() => handleCopy(msg.content)}
-                    className="text-[9px] font-mono tracking-wider text-white/40 hover:text-white transition-colors cursor-pointer"
-                    title="Copy message"
-                    onMouseEnter={() => audioEngine.playHover()}
-                  >
-                    COPY
-                  </button>
-                </div>
-              </div>
-            )}
-          </motion.div>
-        ))}
-      </div>
-
-      {isExecuting && (
-        <div className="absolute bottom-4 right-4 flex justify-end pointer-events-none z-30">
-          <button
-            onClick={handleStopExecution}
-            className="pointer-events-auto flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-red-500/50 hover:border-red-500 bg-red-950/70 text-red-400 font-mono text-[8.5px] font-bold tracking-widest cursor-pointer shadow-[0_0_15px_rgba(239,68,68,0.3)] hover:scale-105 active:scale-95 transition-all uppercase"
-            onMouseEnter={() => audioEngine.playHover()}
-          >
-            <span>🛑</span>
-            <span>STOP EXECUTION</span>
-          </button>
-        </div>
-      )}
-    </div>
-  )
 }
 
 /* ═══════════════════ OPERATIONS / TRACKERS DASHBOARD ═══════════════════ */
@@ -1709,8 +1344,9 @@ function PptDesignView(): React.JSX.Element {
   const [activeMode, setActiveMode] = useState<'generate' | 'restyle'>('generate')
   const [topic, setTopic] = useState('')
   const [slideCount, setSlideCount] = useState(6)
-  const [fontKey, setFontKey] = useState('segoe-ui')
-  const [layoutKey, setLayoutKey] = useState('neon-dark')
+  const [fontKey, setFontKey] = useState('auto')
+  const [layoutKey, setLayoutKey] = useState('auto')
+  const [designKey, setDesignKey] = useState('auto')
   const [customInstructions, setCustomInstructions] = useState('')
   const [learning, setLearning] = useState(false)
   const [generating, setGenerating] = useState(false)
@@ -1723,7 +1359,20 @@ function PptDesignView(): React.JSX.Element {
   const lastToolResult = useJarvisStore((s) => s.lastToolResult)
   const connectionStatus = useJarvisStore((s) => s.connectionStatus)
 
+  // Art directions change the whole composition (layout grid, typography, ornament), not just colour
+  const designOptions = [
+    { key: 'auto', label: 'Auto', desc: 'Picks the best style for your topic', swatch: ['#29e6ff', '#ff3d81', '#f5b041'] },
+    { key: 'hud', label: 'Stark HUD', desc: 'Holographic grids, reticles, telemetry', swatch: ['#03070d', '#29e6ff', '#ffaa2b'] },
+    { key: 'cinematic', label: 'Cinematic', desc: 'Letterbox, full-bleed photos, film titles', swatch: ['#07070a', '#f5b041', '#d35400'] },
+    { key: 'editorial', label: 'Editorial', desc: 'Magazine serif, hairlines, cover opener', swatch: ['#f4efe6', '#1c1917', '#c2410c'] },
+    { key: 'swiss', label: 'Swiss Grid', desc: 'Bold grid, red band, giant numerals', swatch: ['#ffffff', '#111111', '#e10600'] },
+    { key: 'brutal', label: 'Neo Brutal', desc: 'Thick outlines, hard shadows, stickers', swatch: ['#fff3c4', '#ff5a1f', '#3a5bff'] },
+    { key: 'mesh', label: 'Gradient Mesh', desc: 'Vivid keynote gradients, glass panels', swatch: ['#120724', '#ff3d81', '#00d4ff'] },
+    { key: 'aurora', label: 'Aurora Glass', desc: 'Frosted cards over glowing light', swatch: ['#060b16', '#00e5ff', '#6366f1'] },
+  ]
+
   const fontOptions = [
+    { key: 'auto', label: 'Auto (matches art direction)' },
     { key: 'segoe-ui', label: 'Segoe UI' },
     { key: 'inter', label: 'Inter' },
     { key: 'poppins', label: 'Poppins' },
@@ -1737,6 +1386,7 @@ function PptDesignView(): React.JSX.Element {
   ]
 
   const layoutOptions = [
+    { key: 'auto', label: 'Auto palette', color: '#e2e8f0' },
     { key: 'neon-dark', label: 'Neon Dark', color: '#00e5ff' },
     { key: 'midnight-purple', label: 'Midnight Purple', color: '#a855f7' },
     { key: 'arctic-frost', label: 'Arctic Frost', color: '#38bdf8' },
@@ -1772,6 +1422,11 @@ function PptDesignView(): React.JSX.Element {
     { key: 'y2k-retro', label: 'Y2K Retro (Morphism)', color: '#d946ef' },
     { key: 'minimalist-editorial', label: 'Minimalist Editorial (Morphism)', color: '#ffffff' },
     { key: 'holo-glass', label: 'Holographic Glass (Morphism)', color: '#eef2ff' },
+    { key: 'bento-dark', label: 'Bento Dark Grid (Ultra 2026)', color: '#00f0ff' },
+    { key: 'titanium-minimal', label: 'Titanium Minimal (Ultra 2026)', color: '#64748b' },
+    { key: 'emerald-executive', label: 'Emerald Executive (Ultra 2026)', color: '#10b981' },
+    { key: 'aurora-borealis', label: 'Aurora Borealis (Ultra 2026)', color: '#a855f7' },
+    { key: 'cosmic-cyberpunk', label: 'Cosmic Cyberpunk (Ultra 2026)', color: '#ec4899' },
   ]
 
   const handleLearnTrends = async (): Promise<void> => {
@@ -1810,8 +1465,10 @@ function PptDesignView(): React.JSX.Element {
     const requestId = crypto.randomUUID()
     pendingRequestId.current = requestId
     setGenerating(true)
-    setStatus(`Planning ${slideCount} slides with ${layoutOptions.find(l => l.key === layoutKey)?.label} theme... PowerPoint will build live on your desktop.`)
-    const payload = `generate|${topic.trim()}|${slideCount}|${fontKey}|${layoutKey}|${customInstructions.trim()}`
+    const designLabel = designOptions.find(d => d.key === designKey)?.label
+    setStatus(`Planning ${slideCount} slides — art direction: ${designKey === 'auto' ? 'chosen for your topic' : designLabel}. The deck opens in PowerPoint when it's ready.`)
+    const clean = (v: string): string => v.replace(/\|/g, '/')
+    const payload = `generate|${clean(topic.trim())}|${slideCount}|${fontKey}|${layoutKey}|${clean(customInstructions.trim())}|${designKey}`
     sendWsMessage('run_tool', { tag: 'PPT', content: payload, requestId })
   }
 
@@ -1859,7 +1516,7 @@ function PptDesignView(): React.JSX.Element {
     return () => window.clearTimeout(timeout)
   }, [generating, restyling])
 
-  const selectedLayoutColor = layoutOptions.find(l => l.key === layoutKey)?.color || '#00e5ff'
+  const selectedLayoutColor = (layoutKey !== 'auto' && layoutOptions.find(l => l.key === layoutKey)?.color) || '#00e5ff'
 
   return (
     <div className="space-y-4 text-white/90">
@@ -2027,9 +1684,38 @@ function PptDesignView(): React.JSX.Element {
           </>
         )}
 
+        {/* Art Direction */}
+        {activeMode === 'generate' && (
+          <div className="space-y-2">
+            <label className="font-mono text-[9px] text-white/40 tracking-wider">ART DIRECTION</label>
+            <div className="grid grid-cols-2 gap-2">
+              {designOptions.map(d => (
+                <button
+                  key={d.key}
+                  onClick={() => { setDesignKey(d.key); audioEngine.playClick() }}
+                  onMouseEnter={() => audioEngine.playHover()}
+                  className={`flex items-center gap-2.5 rounded-lg border p-2 text-left transition-all cursor-pointer ${
+                    designKey === d.key
+                      ? 'border-[#00e5ff]/50 bg-[#00e5ff]/10 shadow-[0_0_12px_rgba(0,229,255,0.12)]'
+                      : 'border-white/5 bg-black/20 hover:border-white/15 hover:bg-black/30'
+                  }`}
+                >
+                  <span className="flex h-8 w-11 shrink-0 overflow-hidden rounded border border-white/10">
+                    {d.swatch.map((c) => <span key={c} className="flex-1" style={{ backgroundColor: c }} />)}
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block text-[11px] font-semibold text-white/90">{d.label}</span>
+                    <span className="block truncate text-[9px] text-white/40">{d.desc}</span>
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
         {/* Layout Style */}
         <div className="space-y-2">
-          <label className="font-mono text-[9px] text-white/40 tracking-wider">COLOR THEME</label>
+          <label className="font-mono text-[9px] text-white/40 tracking-wider">COLOR THEME <span className="text-white/20">(auto uses the art direction's palette)</span></label>
           <div className="grid grid-cols-5 gap-2">
             {layoutOptions.map(l => (
               <button

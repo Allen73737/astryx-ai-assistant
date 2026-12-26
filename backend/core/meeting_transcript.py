@@ -30,18 +30,15 @@ async def transcribe_audio(audio_data: bytes | None = None, duration_seconds: in
     """
     logger.info("meeting_transcribe", duration=duration_seconds if audio_data is None else "provided")
 
+    from core.voice_engine import voice_engine
+
     if audio_data:
-        # Process received audio chunk through voice engine
+        # Transcribe directly — routing meeting audio through the command path would
+        # trigger wake words / send the meeting to the assistant as commands
         try:
-            from core.voice_engine import voice_engine
-            import base64
-            audio_b64 = base64.b64encode(audio_data).decode("utf-8")
-            await voice_engine.handle_voice_command(audio_b64, 16000)
+            text = await voice_engine._transcribe_pcm(audio_data, 16000, apply_learning=False)
             logger.info("meeting_audio_processed", size=len(audio_data))
-            return json.dumps({
-                "status": "processing",
-                "message": f"Audio chunk received ({len(audio_data)} bytes). Transcribing...",
-            })
+            return json.dumps({"status": "completed", "transcript": text}, ensure_ascii=False)
         except Exception as e:
             logger.warning("meeting_audio_failed", error=str(e))
             return json.dumps({"status": "error", "message": f"Audio processing failed: {str(e)}"})

@@ -65,6 +65,16 @@
   }
 
   :root {
+    /* Surface tokens — the single source for every panel, card and drawer */
+    --ui-bg: #05080f;
+    --ui-surface: rgba(11, 17, 28, 0.92);
+    --ui-surface-raised: rgba(255, 255, 255, 0.035);
+    --ui-border: rgba(255, 255, 255, 0.08);
+    --ui-border-strong: rgba(255, 255, 255, 0.18);
+    --ui-radius: 0.75rem;
+    --ui-radius-lg: 1rem;
+    --ui-shadow: 0 10px 40px rgba(0, 0, 0, 0.45);
+
     /* Responsive sizing tokens */
     --panel-width: clamp(260px, 22vw, 400px);
     --panel-width-expanded: min(100%, 1400px);
@@ -127,34 +137,61 @@
      PREMIUM PANEL SYSTEM
      ═══════════════════════════════════════════════ */
 
+  /* Every panel shares the main shell's surface: one radius, one border, one depth */
   .panel-luxury {
     @apply relative overflow-hidden;
-    background: rgba(0, 15, 30, 0.6);
-    will-change: transform, opacity;
-    border: 1px solid rgba(0, 229, 255, 0.3);
-    border-radius: 0.25rem;
-    box-shadow:
-      inset 0 0 15px rgba(0, 229, 255, 0.05),
-      0 0 10px rgba(0, 229, 255, 0.1);
-  }
-
-  .panel-luxury::before {
-    content: '';
-    @apply absolute inset-0 pointer-events-none;
-    border-radius: 0.25rem;
-    box-shadow: inset 0 0 4px rgba(0, 229, 255, 0.3);
+    background: var(--ui-surface);
+    border: 1px solid var(--ui-border);
+    border-radius: var(--ui-radius-lg);
+    box-shadow: var(--ui-shadow);
   }
 
   .panel-luxury::after {
     content: '';
-    @apply absolute top-0 left-0 right-0 h-[1px] pointer-events-none;
-    background: linear-gradient(90deg, transparent, rgba(0, 229, 255, 0.6), transparent);
-    opacity: 0;
-    transition: opacity 0.5s ease;
+    @apply absolute top-0 left-0 right-0 h-px pointer-events-none;
+    background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--color-astryx-cyan) 45%, transparent), transparent);
+    opacity: 0.6;
   }
 
-  .panel-luxury:hover::after {
-    opacity: 1;
+  /* ═══════════════════════════════════════════════
+     UI PRIMITIVES — shared by every surface
+     ═══════════════════════════════════════════════ */
+
+  .ui-card {
+    background: var(--ui-surface-raised);
+    border: 1px solid var(--ui-border);
+    border-radius: var(--ui-radius);
+  }
+
+  .ui-eyebrow {
+    @apply font-body text-[11px] font-semibold uppercase;
+    letter-spacing: 0.12em;
+    color: var(--color-astryx-cyan);
+  }
+
+  .ui-btn {
+    @apply inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-[12.5px] font-medium transition-colors;
+    border: 1px solid var(--ui-border);
+    color: rgba(255, 255, 255, 0.8);
+  }
+  .ui-btn:hover { border-color: var(--ui-border-strong); color: #fff; background: rgba(255, 255, 255, 0.04); }
+  .ui-btn:disabled { @apply cursor-not-allowed opacity-40; }
+  .ui-btn-primary { background: var(--color-astryx-cyan); border-color: transparent; color: #001018; }
+  .ui-btn-primary:hover { background: var(--color-astryx-cyan); color: #001018; filter: brightness(1.1); }
+  .ui-btn-danger:hover { border-color: rgba(248, 113, 113, 0.5); color: #fecaca; }
+
+  .ui-input {
+    @apply w-full rounded-lg px-3 py-2 text-[13px] text-white outline-none transition-colors;
+    background: rgba(0, 0, 0, 0.3);
+    border: 1px solid var(--ui-border);
+  }
+  .ui-input::placeholder { color: rgba(255, 255, 255, 0.3); }
+  .ui-input:focus { border-color: color-mix(in srgb, var(--color-astryx-cyan) 55%, transparent); }
+
+  .ui-kbd {
+    @apply inline-flex h-5 min-w-5 items-center justify-center rounded px-1 font-mono text-[10.5px];
+    border: 1px solid var(--ui-border-strong);
+    color: rgba(255, 255, 255, 0.55);
   }
 
   /* ═══════════════════════════════════════════════
@@ -254,19 +291,23 @@
      TABS
      ═══════════════════════════════════════════════ */
 
+  /* Same pill tabs as the drawer header: quiet until hovered, solid when active */
   .tab-button {
-    @apply flex-1 py-3 text-center font-mono text-[10px] uppercase tracking-[0.2em] text-astryx-text-secondary/60 hover:text-astryx-gold transition-all duration-300 cursor-pointer relative;
+    @apply relative my-1.5 shrink-0 cursor-pointer whitespace-nowrap rounded-lg px-3 py-1.5 text-center font-body text-[12.5px] font-medium transition-colors duration-150;
+    color: rgba(255, 255, 255, 0.5);
   }
+  .tab-button:hover { color: #fff; background: rgba(255, 255, 255, 0.04); }
 
-  .tab-button-active {
-    @apply text-astryx-gold font-semibold;
-    text-shadow: 0 0 10px rgba(0, 229, 255, 0.6), 0 0 30px rgba(0, 229, 255, 0.3);
+  .tab-button-active,
+  .tab-button-active:hover {
+    color: #fff;
+    background: rgba(255, 255, 255, 0.09);
   }
 
   .tab-button-active::after {
     content: '';
-    @apply absolute bottom-0 left-1/4 right-1/4 h-[1px] bg-astryx-cyan rounded-full;
-    box-shadow: 0 -2px 10px rgba(0, 212, 255, 0.8), 0 -4px 20px rgba(0, 212, 255, 0.4);
+    @apply absolute bottom-0 left-3 right-3 h-[2px] rounded-full;
+    background: var(--color-astryx-cyan);
   }
 
   /* ═══════════════════════════════════════════════
@@ -274,8 +315,8 @@
      ═══════════════════════════════════════════════ */
 
   ::-webkit-scrollbar {
-    width: 2px;
-    height: 2px;
+    width: 6px;
+    height: 6px;
   }
 
   ::-webkit-scrollbar-track {
@@ -283,8 +324,10 @@
   }
 
   ::-webkit-scrollbar-thumb {
-    @apply bg-astryx-gold/30 rounded-full hover:bg-astryx-gold/60 transition-colors;
+    border-radius: 9999px;
+    background: rgba(255, 255, 255, 0.12);
   }
+  ::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.25); }
 
   /* ═══════════════════════════════════════════════
      GRID BACKGROUND
@@ -813,3 +856,144 @@
 .animate-pulse-gold {
   animation: pulse-cyan 3s cubic-bezier(0.4, 0, 0.6, 1) infinite;
 }
+
+/* ═══════════════════ ORB (lightweight: transform/opacity animations only) ═══════════════════ */
+.orb { --orb-c: var(--color-astryx-cyan); }
+.orb-error { --orb-c: #ef4444; }
+.orb-offline { --orb-c: #64748b; }
+.orb-glow {
+  background: radial-gradient(circle, color-mix(in srgb, var(--orb-c) 32%, transparent) 0%, transparent 65%);
+  opacity: 0.55;
+}
+.orb-core {
+  background: radial-gradient(circle at 35% 30%,
+    color-mix(in srgb, var(--orb-c) 60%, white 8%) 0%,
+    color-mix(in srgb, var(--orb-c) 30%, #050a14) 48%,
+    #050a14 100%);
+  box-shadow: 0 0 48px color-mix(in srgb, var(--orb-c) 28%, transparent),
+              inset 0 0 32px color-mix(in srgb, var(--orb-c) 35%, transparent);
+}
+.orb-sheen { background: radial-gradient(circle at 30% 25%, rgba(255, 255, 255, 0.32), transparent 42%); }
+.orb-ring {
+  background: conic-gradient(from 0deg, transparent 0 55%, var(--orb-c) 85%, transparent);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 2px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 2px));
+  opacity: 0;
+  transition: opacity 0.3s;
+}
+@keyframes orb-breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.035); } }
+@keyframes orb-spin { to { transform: rotate(360deg); } }
+.orb-standby .orb-core, .orb-offline .orb-core { animation: orb-breathe 5s ease-in-out infinite; }
+.orb-speaking .orb-core { animation: orb-breathe 0.9s ease-in-out infinite; }
+.orb-listening .orb-glow, .orb-speaking .orb-glow { opacity: 1; }
+.orb-listening .orb-ring { opacity: 0.9; animation: orb-spin 3s linear infinite; }
+.orb-processing .orb-ring, .orb-executing .orb-ring, .orb-model_swap .orb-ring { opacity: 1; animation: orb-spin 1.1s linear infinite; }
+.orb:hover .orb-core { filter: brightness(1.15); }
+.orb:focus-visible { box-shadow: 0 0 0 3px color-mix(in srgb, var(--orb-c) 60%, transparent); }
+/* Thinking turns the whole core amber, like a reactor under load */
+.orb-processing, .orb-executing, .orb-model_swap { --orb-c: #ffb02e; }
+/* Reactor coil segments inside the core */
+.orb-hex {
+  background: repeating-conic-gradient(from 0deg,
+    color-mix(in srgb, var(--orb-c) 45%, transparent) 0 7deg, transparent 7deg 30deg);
+  -webkit-mask: radial-gradient(circle, transparent 54%, #000 55%, #000 70%, transparent 71%);
+  mask: radial-gradient(circle, transparent 54%, #000 55%, #000 70%, transparent 71%);
+  opacity: 0.75;
+  animation: orb-spin 40s linear infinite;
+}
+.orb-processing .orb-hex, .orb-executing .orb-hex { animation-duration: 3s; }
+
+/* ── Arc-reactor HUD rings (SVG sibling of .orb, so it carries its own colour) ── */
+.reactor { --orb-c: var(--color-astryx-cyan); overflow: visible; transition: opacity 0.4s; }
+.reactor-error { --orb-c: #ef4444; }
+.reactor-offline { --orb-c: #64748b; opacity: 0.45; }
+.reactor-processing, .reactor-executing, .reactor-model_swap { --orb-c: #ffb02e; }
+.reactor-standby { opacity: 0.8; }
+.reactor g, .reactor-shock { transform-box: view-box; transform-origin: center; }
+@keyframes orb-spin-rev { to { transform: rotate(-360deg); } }
+.reactor-spin-slow { animation: orb-spin 60s linear infinite; }
+.reactor-spin-rev { animation: orb-spin-rev 28s linear infinite; }
+.reactor-spin-text { animation: orb-spin-rev 90s linear infinite; }
+.reactor-tri { animation: orb-spin 14s linear infinite; }
+.reactor-listening .reactor-tri { animation-duration: 5s; }
+.reactor-processing .reactor-tri, .reactor-executing .reactor-tri, .reactor-model_swap .reactor-tri { animation-duration: 1.3s; }
+.reactor-processing .reactor-spin-rev, .reactor-executing .reactor-spin-rev { animation-duration: 6s; }
+.reactor-speaking .reactor-pulse { animation: orb-breathe 0.9s ease-in-out infinite; }
+.reactor-pulse { transition: transform 0.1s; }
+.reactor-text { font-family: var(--font-mono); font-size: 5px; letter-spacing: 1.3px; opacity: 0.55; }
+.reactor-shock { animation: reactor-shock 1.1s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+@keyframes reactor-shock { from { transform: scale(0.9); opacity: 0.95; } to { transform: scale(1.75); opacity: 0; } }
+
+/* ── Ambient HUD frame ── */
+.hud-grid {
+  background-image:
+    linear-gradient(color-mix(in srgb, var(--color-astryx-cyan) 7%, transparent) 1px, transparent 1px),
+    linear-gradient(90deg, color-mix(in srgb, var(--color-astryx-cyan) 7%, transparent) 1px, transparent 1px);
+  background-size: 64px 64px;
+  -webkit-mask: radial-gradient(ellipse 75% 65% at 50% 40%, #000 20%, transparent 75%);
+  mask: radial-gradient(ellipse 75% 65% at 50% 40%, #000 20%, transparent 75%);
+  opacity: 0.6;
+}
+.hud-scan {
+  top: 0;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--color-astryx-cyan) 45%, transparent), transparent);
+  opacity: 0.18;
+  animation: hud-scan 9s linear infinite;
+}
+@keyframes hud-scan { from { transform: translateY(0); } to { transform: translateY(100vh); } }
+.hud-corner { position: absolute; width: 34px; height: 34px; border-color: color-mix(in srgb, var(--color-astryx-cyan) 55%, transparent); }
+.hud-corner-tl { top: 54px; left: 14px; border-top-width: 2px; border-left-width: 2px; }
+.hud-corner-tr { top: 54px; right: 14px; border-top-width: 2px; border-right-width: 2px; }
+.hud-corner-bl { bottom: 14px; left: 14px; border-bottom-width: 2px; border-left-width: 2px; }
+.hud-corner-br { bottom: 14px; right: 14px; border-bottom-width: 2px; border-right-width: 2px; }
+.hud-bar { height: 3px; background: rgba(255, 255, 255, 0.08); overflow: hidden; }
+.hud-bar > span { display: block; height: 100%; background: var(--color-astryx-cyan); transition: width 0.6s ease; }
+.hud-wake-flash {
+  background: radial-gradient(circle at 50% 30%, color-mix(in srgb, var(--color-astryx-cyan) 22%, transparent), transparent 60%);
+  animation: hud-wake 1.2s ease-out forwards;
+}
+@keyframes hud-wake { from { opacity: 1; } to { opacity: 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .orb-core, .orb-ring, .orb-hex, .reactor g, .reactor-shock, .hud-scan { animation: none !important; }
+}
+
+/* ═══════════════════ APP SHELL ═══════════════════ */
+.app-shell-bg {
+  background:
+    radial-gradient(ellipse 70% 55% at 50% 35%, color-mix(in srgb, var(--color-astryx-cyan) 9%, transparent), transparent 70%),
+    linear-gradient(180deg, #060a12 0%, #04060b 100%);
+}
+
+/* ═══════════════════════════════════════════════
+   UNIFORM TYPE SCALE FOR THE TOOLS DRAWER
+   The tool panels were written with 7–9px HUD labels; inside the drawer they are lifted
+   onto the same readable scale as the conversation, so every surface reads alike.
+   Unlayered on purpose: it must win over the Tailwind utilities used in the panels.
+   ═══════════════════════════════════════════════ */
+.ui-drawer .text-\[7px\],
+.ui-drawer .text-\[8px\] { font-size: 10.5px; }
+.ui-drawer .text-\[9px\] { font-size: 11px; }
+.ui-drawer .text-\[10px\] { font-size: 11.5px; }
+.ui-drawer .text-\[11px\] { font-size: 12px; }
+
+/* HUD letter-spacing reads as noise at these sizes */
+.ui-drawer [class*="tracking-[0.2"],
+.ui-drawer [class*="tracking-[0.3"],
+.ui-drawer [class*="tracking-[0.4"],
+.ui-drawer .tracking-widest { letter-spacing: 0.08em; }
+
+/* One neon level everywhere: glows were stacked three deep on some labels */
+.ui-drawer .text-glow,
+.ui-drawer .text-glow-cyan,
+.ui-drawer .text-glow-emerald,
+.ui-drawer .text-glow-violet,
+.ui-drawer .text-cyber { text-shadow: none; }
+
+.ui-drawer .glass-premium {
+  background: var(--ui-surface-raised);
+  backdrop-filter: none;
+  border: 1px solid var(--ui-border);
+  box-shadow: none;
+}
+.ui-drawer .glass-premium::before { display: none; }

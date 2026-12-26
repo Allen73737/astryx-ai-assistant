@@ -2,10 +2,6 @@
 
 import os
 import sqlite3
-import chromadb
-import networkx as nx
-from chromadb.config import Settings as ChromaSettings
-from chromadb.utils import embedding_functions
 import structlog
 from watchdog.observers import Observer
 from watchdog.events import FileSystemEventHandler
@@ -26,13 +22,24 @@ class MemoryCore:
         self.collection = None
         self.status: str = "disconnected"
         self.nodes: int = 0
-        self.graph = nx.DiGraph()
+        self.graph = None
         self.observer = None
-        self.ef = embedding_functions.DefaultEmbeddingFunction()
+        self.ef = None
 
     def initialize(self) -> None:
-        """Initialize all memory subsystems."""
+        """Initialize all memory subsystems.
+
+        chromadb + networkx take tens of seconds to import on a loaded machine, so they are
+        imported here (run in a background thread at startup) instead of at module import.
+        """
         try:
+            import chromadb
+            import networkx as nx
+            from chromadb.config import Settings as ChromaSettings
+            from chromadb.utils import embedding_functions
+
+            self.graph = nx.DiGraph()
+            self.ef = embedding_functions.DefaultEmbeddingFunction()
             logger.info("initializing_memory_systems", path=settings.CHROMA_PERSIST_DIR)
             os.makedirs(settings.CHROMA_PERSIST_DIR, exist_ok=True)
             

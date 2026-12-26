@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { useJarvisStore } from '@/stores/jarvis.store'
 import { audioEngine } from '@/utils/AudioEngine'
+import { startDictation, stopDictation } from '@/hooks/useVoiceCapture'
 
 /**
  * Default voice shortcut assignments.
@@ -50,7 +51,19 @@ export function useVoiceShortcuts(): void {
   }, [])
 
   useEffect(() => {
+    let isF9Pressed = false
+
     const handleKeyDown = (e: KeyboardEvent) => {
+      // F9 — Push-to-Talk / Hold-To-Dictate
+      if (e.key === 'F9') {
+        e.preventDefault()
+        if (!isF9Pressed) {
+          isF9Pressed = true
+          startDictation()
+        }
+        return
+      }
+
       // Ctrl+Shift+P — Cycle to next profile
       if (e.ctrlKey && e.shiftKey && (e.key === 'p' || e.key === 'P')) {
         e.preventDefault()
@@ -106,8 +119,26 @@ export function useVoiceShortcuts(): void {
       }
     }
 
+    const releaseF9 = () => {
+      if (!isF9Pressed) return
+      isF9Pressed = false
+      stopDictation()
+    }
+    const handleKeyUp = (e: KeyboardEvent) => {
+      if (e.key === 'F9') {
+        e.preventDefault()
+        releaseF9()
+      }
+    }
+
     window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
+    window.addEventListener('keyup', handleKeyUp)
+    window.addEventListener('blur', releaseF9)   // keyup never arrives once another window has focus
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown)
+      window.removeEventListener('keyup', handleKeyUp)
+      window.removeEventListener('blur', releaseF9)
+    }
   }, [ws, selectedVoice, setSelectedVoice, setVoiceSettingsOpen, voiceProfiles, activeProfileId, setActiveProfileId])
 }
 

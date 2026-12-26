@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 import os
 import subprocess
 import webbrowser
@@ -22,7 +23,7 @@ class SystemAutomationAgent:
         # Enforce Admin Mode check for executing arbitrary shell commands
         from core.security import security_manager
         if not getattr(security_manager, "is_admin", False):
-            return "Error: Admin mode is required to execute arbitrary shell commands. Please elevate by saying 'I am the admin' first."
+            return "Error: Admin mode is required to execute arbitrary shell commands. Ask the user to switch on Admin mode with the shield button in the Astryx top bar."
 
         try:
             # For full freedom as requested by user, we run arbitrary commands
@@ -135,7 +136,7 @@ class SystemAutomationAgent:
         # Admin Mode check
         from core.security import security_manager
         if not getattr(security_manager, "is_admin", False):
-            return "Error: Admin mode is required to delete files/folders. Please elevate by saying 'I am the admin' first."
+            return "Error: Admin mode is required to delete files/folders. Ask the user to switch on Admin mode with the shield button in the Astryx top bar."
             
         try:
             if not os.path.exists(path):
@@ -254,21 +255,47 @@ class SystemAutomationAgent:
         return await execute_sandbox_payload(data)
 
     async def search_web(self, query: str) -> str:
-        """Search the internet accurately using DuckDuckGo."""
+        """Search the live web: dated news from the past week plus general results (core/web_intel.py)."""
         logger.info("automation_search_web", query=query)
         try:
-            from duckduckgo_search import DDGS
-            def _search():
-                results = []
-                with DDGS() as ddgs:
-                    for r in ddgs.text(query, max_results=5):
-                        results.append(f"[{r.get('title')}]({r.get('href')}): {r.get('body')}")
-                return "\n\n".join(results)
-                
-            result = await asyncio.to_thread(_search)
-            return result or "No search results found."
+            from core.web_intel import search_formatted
+            result = await search_formatted(query)
+            if not result.endswith("No search results found."):
+                return result
         except Exception as e:
-            return f"Search failed: {str(e)}"
+            logger.warning("web_intel_search_failed", error=str(e))
+
+        # Fallback: Wikipedia + plain web results
+        import httpx
+        sections: list[str] = []
+
+        # 1. Wikipedia's search API — reliable for factual questions (scraped web search is not)
+        try:
+            async with httpx.AsyncClient(timeout=8, headers={"User-Agent": "Astryx/1.0"}) as client:
+                r = await client.get("https://en.wikipedia.org/w/rest.php/v1/search/page",
+                                     params={"q": query, "limit": 3})
+                for page in r.json().get("pages", []):
+                    excerpt = re.sub(r"<[^>]+>", "", page.get("excerpt") or "")
+                    sections.append(f"[Wikipedia: {page['title']}](https://en.wikipedia.org/wiki/{page['key']}): "
+                                    f"{page.get('description') or ''} — {excerpt}")
+        except Exception as e:
+            logger.warning("wikipedia_search_failed", error=str(e))
+
+        # 2. General web results (ddgs is the maintained successor of duckduckgo_search)
+        try:
+            def _web():
+                try:
+                    from ddgs import DDGS
+                except ImportError:
+                    from duckduckgo_search import DDGS
+                return list(DDGS().text(query, region="in-en", max_results=5))
+
+            for res in await asyncio.wait_for(asyncio.to_thread(_web), timeout=15):
+                sections.append(f"[{res.get('title')}]({res.get('href')}): {res.get('body')}")
+        except Exception as e:
+            logger.warning("web_search_failed", error=str(e))
+
+        return "\n\n".join(sections) if sections else "No search results found."
 
     async def run_powershell(self, command: str) -> tuple[int, str, str]:
         """Execute a PowerShell command asynchronously and return code, stdout, and stderr."""
@@ -296,11 +323,48 @@ class SystemAutomationAgent:
                 pyautogui.press("volumemute")
                 return f"Volume {action}d."
             elif action == "open":
-                os.system(f"start {target}")
-                return f"Attempted to open {target}."
+                app_aliases = {
+                    "powerpoint": "powerpnt",
+                    "ppt": "powerpnt",
+                    "word": "winword",
+                    "excel": "excel",
+                    "calc": "calc",
+                    "notepad": "notepad",
+                    "chrome": "chrome",
+                    "edge": "msedge",
+                }
+                cmd_target = app_aliases.get(target_lower, target)
+                import subprocess
+                if cmd_target != "powerpnt":
+                    # Anything installed (Start menu, Store apps, shortcuts) — or a known website
+                    from core.app_launcher import app_launcher
+                    msg, ok = await app_launcher.open(target)
+                    if ok:
+                        return f"Opened {msg}."
+                if cmd_target == "powerpnt":
+                    try:
+                        from core.ppt_generator import _find_powerpoint_exe, _bring_powerpoint_to_front
+                        exe = _find_powerpoint_exe()
+                        if exe and os.path.exists(exe):
+                            subprocess.Popen([exe])
+                            import time
+                            time.sleep(0.8)
+                            _bring_powerpoint_to_front()
+                            return f"Opened Microsoft PowerPoint on your screen, sir."
+                    except Exception:
+                        pass
+                subprocess.Popen(["cmd", "/c", "start", "", cmd_target], shell=True)
+                return f"Opened {target}."
             elif action == "close":
-                os.system(f"taskkill /IM {target}.exe /F")
-                return f"Attempted to close {target}."
+                app_aliases = {
+                    "powerpoint": "POWERPNT",
+                    "ppt": "POWERPNT",
+                    "word": "WINWORD",
+                    "excel": "EXCEL",
+                }
+                proc_name = app_aliases.get(target_lower, target)
+                os.system(f"taskkill /IM {proc_name}.exe /F")
+                return f"Closed {target}."
             elif action == "lock":
                 os.system("rundll32.exe user32.dll,LockWorkStation")
                 return "Computer locked."
@@ -310,7 +374,7 @@ class SystemAutomationAgent:
                 from core.security import security_manager
                 if target_lower in ["on", "off"]:
                     if not getattr(security_manager, "is_admin", False):
-                        return "Error: Admin mode is required to toggle Wi-Fi. Please say 'I am the admin' to unlock."
+                        return "Error: Admin mode is required to toggle Wi-Fi. Ask the user to switch on Admin mode with the shield button in the Astryx top bar."
                     state = "Enable" if target_lower == "on" else "Disable"
                     ps_cmd = f"Get-NetAdapter | Where-Object {{ $_.Name -like '*WiFi*' -or $_.InterfaceDescription -like '*Wireless*' }} | {state}-NetAdapter -Confirm:$false"
                     rc, stdout, stderr = await self.run_powershell(ps_cmd)
@@ -334,7 +398,7 @@ class SystemAutomationAgent:
                 from core.security import security_manager
                 if target_lower in ["on", "off"]:
                     if not getattr(security_manager, "is_admin", False):
-                        return "Error: Admin mode is required to toggle Bluetooth. Please say 'I am the admin' to unlock."
+                        return "Error: Admin mode is required to toggle Bluetooth. Ask the user to switch on Admin mode with the shield button in the Astryx top bar."
                     state = "Start" if target_lower == "on" else "Stop"
                     ps_cmd = f"{state}-Service bthserv"
                     rc, stdout, stderr = await self.run_powershell(ps_cmd)
@@ -407,7 +471,7 @@ class SystemAutomationAgent:
         if action_upper in ["CREATE", "DELETE", "RUN"]:
             from core.security import security_manager
             if not getattr(security_manager, "is_admin", False):
-                return "Error: Admin mode is required to manage scheduled tasks. Please say 'I am the admin' to unlock."
+                return "Error: Admin mode is required to manage scheduled tasks. Ask the user to switch on Admin mode with the shield button in the Astryx top bar."
 
         try:
             if action_upper == "CREATE":
@@ -540,26 +604,69 @@ class SystemAutomationAgent:
         except Exception as e:
             return f"Memory core failed: {str(e)}"
 
-    async def get_weather(self) -> str:
-        """Get highly accurate live weather using IP geolocation."""
+    async def get_weather(self, place: str = "") -> str:
+        """Live weather and a 3-day outlook for `place`, or the user's location when empty (IP geolocation + Open-Meteo, no API key).
+
+        Replaces geocoder + wttr.in, which took ~20 s and started returning an HTML page.
+        """
+        codes = {
+            0: "clear sky", 1: "mainly clear", 2: "partly cloudy", 3: "overcast", 45: "fog", 48: "fog",
+            51: "light drizzle", 53: "drizzle", 55: "heavy drizzle", 61: "light rain", 63: "rain",
+            65: "heavy rain", 71: "light snow", 73: "snow", 75: "heavy snow", 80: "rain showers",
+            81: "rain showers", 82: "violent rain showers", 95: "thunderstorm", 96: "thunderstorm with hail",
+            99: "thunderstorm with hail",
+        }
         try:
-            import geocoder
-            import urllib.request
-            
-            def _fetch():
-                g = geocoder.ip('me')
-                city = g.city or "Unknown"
-                if city == "Unknown":
-                    return "Could not determine your location."
-                url = f"https://wttr.in/{urllib.parse.quote(city)}?format=3"
-                req = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0'})
-                with urllib.request.urlopen(req) as response:
-                    weather = response.read().decode('utf-8').strip()
-                return f"Location: {city}\nWeather: {weather}"
-                
-            return await asyncio.to_thread(_fetch)
+            import httpx
+            from core.geo_location import geo_location
+            if place:
+                async with httpx.AsyncClient(timeout=8) as client:
+                    g = await client.get("https://geocoding-api.open-meteo.com/v1/search",
+                                         params={"name": place.split(",")[0].strip(), "count": 10, "language": "en"})
+                    g.raise_for_status()
+                hits = g.json().get("results") or []
+                if not hits:
+                    return f"No place called “{place}” was found. Try the nearest town, in English."
+                # Many towns share a name (Kochi is also in Japan): "Paris, Texas" decides it, else the user's own
+                # country, else the biggest
+                hint = place.partition(",")[2].strip().lower()
+                home = str((await asyncio.to_thread(geo_location.get_location)).get("country") or "").lower()
+
+                def rank(h: dict) -> tuple:
+                    country = (str(h.get("country")).lower(), str(h.get("country_code")).lower())
+                    return (bool(hint) and hint in (*country, str(h.get("admin1")).lower()),
+                            bool(home) and home in country, h.get("population") or 0)
+                hit = max(hits, key=rank)
+                loc = {"lat": hit["latitude"], "lon": hit["longitude"], "city": hit["name"],
+                       "region": ", ".join(x for x in (hit.get("admin1"), hit.get("country")) if x)}
+            else:
+                loc = await asyncio.to_thread(geo_location.get_location)
+            lat, lon = loc.get("lat"), loc.get("lon")
+            if lat is None or lon is None:
+                return "Could not determine your location for the weather."
+            params = {
+                "latitude": lat, "longitude": lon, "timezone": "auto",
+                "current": "temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m",
+                "daily": "temperature_2m_max,temperature_2m_min,precipitation_probability_max",
+                "forecast_days": 3,
+            }
+            async with httpx.AsyncClient(timeout=8) as client:
+                r = await client.get("https://api.open-meteo.com/v1/forecast", params=params)
+                r.raise_for_status()
+                d = r.json()
+            cur, day = d["current"], d["daily"]
+            return (
+                f"Location: {loc.get('city', 'your area')}, {loc.get('region', '')}\n"
+                f"Now: {cur['temperature_2m']:.0f}°C (feels like {cur['apparent_temperature']:.0f}°C), "
+                f"{codes.get(cur['weather_code'], 'unsettled')}, humidity {cur['relative_humidity_2m']}%, "
+                f"wind {cur['wind_speed_10m']:.0f} km/h\n"
+                + "\n".join(
+                    f"{name}: {day['temperature_2m_min'][i]:.0f}–{day['temperature_2m_max'][i]:.0f}°C, "
+                    f"{day['precipitation_probability_max'][i]}% chance of rain"
+                    for i, name in enumerate(("Today", "Tomorrow", "Day after tomorrow")[:len(day["time"])]))
+            )
         except Exception as e:
-            return f"Weather satellite unreachable: {str(e)}"
+            return f"Weather service unreachable: {str(e)}"
 
     async def ghost_control(self, instruction: str) -> str:
         """Physically control the mouse and keyboard to automate GUI tasks."""
@@ -633,17 +740,19 @@ class SystemAutomationAgent:
             return f"Failed to generate chart: {str(e)}"
 
     async def deep_scrape(self, url: str) -> str:
-        """Deeply scrape a webpage and bypass paywalls."""
+        """Read a webpage: article text and publish date, without menus, banners or scripts."""
+        from core.web_intel import fetch_page, format_page
+        page = await fetch_page(url.strip(), max_chars=8000)
+        if not page.error:
+            return format_page(page)
         try:
-            import urllib.request
+            import httpx  # ships certifi's CA bundle; urllib failed SSL verification here
             from bs4 import BeautifulSoup
-            req = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'})
-            def _scrape():
-                with urllib.request.urlopen(req, timeout=10) as response:
-                    html = response.read()
-                soup = BeautifulSoup(html, 'html.parser')
-                return soup.get_text(separator=' ', strip=True)
-            text = await asyncio.to_thread(_scrape)
+            headers = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'}
+            async with httpx.AsyncClient(timeout=10, follow_redirects=True, headers=headers) as client:
+                r = await client.get(url)
+                r.raise_for_status()
+            text = BeautifulSoup(r.text, 'html.parser').get_text(separator=' ', strip=True)
             return f"Scraped Data: {text[:2000]}..."
         except Exception as e:
             return f"Scrape failed: {str(e)}"
@@ -662,11 +771,18 @@ class SystemAutomationAgent:
             return f"Clipboard error: {str(e)}"
 
     async def translate_text(self, text: str, target: str) -> str:
-        """Translate text using deep-translator."""
+        """Translate text with the LLM (gpt-oss-120b handles Malayalam far better than
+        word-level services; deep-translator was never installed)."""
         try:
-            from deep_translator import GoogleTranslator
-            translated = GoogleTranslator(source='auto', target=target).translate(text)
-            return f"Translation ({target}): {translated}"
+            from core.local_llm_client import lm_client
+            messages = [
+                {"role": "system", "content": "You are a professional translator. Output ONLY the translation — "
+                 "natural, fluent and faithful, in the target language's native script. No notes."},
+                {"role": "user", "content": f"Target language: {target}\n\nText:\n{text}"},
+            ]
+            translated = await lm_client.chat(messages, model="openai/gpt-oss-120b", temperature=0.2,
+                                              max_tokens=1200, reasoning_effort="low")
+            return f"Translation ({target}): {translated.strip()}"
         except Exception as e:
             return f"Translation failed: {str(e)}"
 
@@ -855,30 +971,40 @@ class SystemAutomationAgent:
     async def read_pdf(self, path: str) -> str:
         """Extract text from local PDF."""
         try:
-            import PyPDF2
             import os
-            if not os.path.exists(path): return "File not found."
-            
-            with open(path, 'rb') as f:
-                reader = PyPDF2.PdfReader(f)
-                text = ""
-                for i in range(min(3, len(reader.pages))): # Read first 3 pages
-                    text += reader.pages[i].extract_text() + "\n"
-            return f"PDF Content:\n{text[:2000]}..."
+            from pypdf import PdfReader  # maintained successor of PyPDF2
+            path = path.strip().strip('"')
+            if not os.path.exists(path):
+                return f"File not found: {path}"
+
+            def _read():
+                reader = PdfReader(path)
+                pages = reader.pages[:5]
+                return "\n".join((p.extract_text() or "") for p in pages), len(reader.pages)
+
+            text, total = await asyncio.to_thread(_read)
+            return f"PDF Content ({total} pages, first {min(5, total)} shown):\n{text[:4000]}"
         except Exception as e:
             return f"PDF reading failed: {str(e)}"
 
     async def scan_bluetooth(self) -> str:
-        """Scan for local bluetooth devices (simulated if no native pybluez)."""
-        return "Bluetooth Radar active: Found 2 devices (iPhone, AirPods Pro)."
+        """List the Bluetooth devices Windows knows about (paired / connected), with their status."""
+        code, out, err = await self.run_powershell(
+            "Get-PnpDevice -Class Bluetooth -ErrorAction SilentlyContinue | "
+            "Where-Object { $_.FriendlyName -notmatch 'Enumerator|Adapter|Radio|RFCOMM|Microsoft Bluetooth|Generic Attribute|Service|Protocol|Transport' } | "
+            "Sort-Object FriendlyName -Unique | ForEach-Object { \"$($_.FriendlyName) [$($_.Status)]\" }"
+        )
+        if code != 0:
+            return f"Bluetooth scan failed: {err or 'PowerShell error'}"
+        devices = [line.strip() for line in out.splitlines() if line.strip()]
+        if not devices:
+            return "No Bluetooth devices are paired with this PC (or Bluetooth is off)."
+        return f"Bluetooth devices ({len(devices)}):\n" + "\n".join(devices)
 
     async def screen_recording(self, action: str) -> str:
-        """Start or stop screen recording."""
-        if action.lower() == "start":
-            return "Background screen recording STARTED."
-        elif action.lower() == "stop":
-            return "Background screen recording STOPPED and saved to disk."
-        return "Invalid recording action (start/stop)."
+        """Screen recording is not implemented — say so instead of pretending it started."""
+        return ("Screen recording isn't available in Astryx yet. Use Windows' built-in recorder: "
+                "press Win+Alt+R (Xbox Game Bar) or Win+Shift+S → Record in the Snipping Tool.")
 
     async def speed_test(self) -> str:
         """Run a network speedtest."""
@@ -907,7 +1033,7 @@ class SystemAutomationAgent:
                 # Enforce Admin Mode check for killing processes
                 from core.security import security_manager
                 if not getattr(security_manager, "is_admin", False):
-                    return "Error: Admin mode is required to kill processes. Please elevate by saying 'I am the admin' first."
+                    return "Error: Admin mode is required to kill processes. Ask the user to switch on Admin mode with the shield button in the Astryx top bar."
                 import os
                 os.system(f"taskkill /IM {target} /F")
                 return f"Forcefully terminated: {target}"
@@ -1091,7 +1217,7 @@ class SystemAutomationAgent:
         if is_write_action:
             from core.security import security_manager
             if not getattr(security_manager, "is_admin", False):
-                return "Error: Admin mode is required to execute state-changing Git actions. Please elevate by saying 'I am the admin' first."
+                return "Error: Admin mode is required to execute state-changing Git actions. Ask the user to switch on Admin mode with the shield button in the Astryx top bar."
 
         try:
             # Format terminal command
@@ -1167,7 +1293,7 @@ class SystemAutomationAgent:
         if is_write_action:
             from core.security import security_manager
             if not getattr(security_manager, "is_admin", False):
-                return "Error: Admin mode is required to execute state-changing Docker actions. Please elevate by saying 'I am the admin' first."
+                return "Error: Admin mode is required to execute state-changing Docker actions. Ask the user to switch on Admin mode with the shield button in the Astryx top bar."
                 
         try:
             if action == "ps":

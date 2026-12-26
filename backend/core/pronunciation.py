@@ -241,6 +241,24 @@ class PronunciationManager:
 
         return text
 
+    def apply_plain(self, text: str) -> str:
+        """Apply 'alias' entries as plain-text substitutions.
+
+        edge-tts escapes any SSML it is given (the tags would be read aloud), so for the
+        live TTS path aliases are substituted directly; IPA phoneme entries are skipped.
+        """
+        if not text:
+            return text
+        self._load()
+        for entry in sorted(self.entries, key=lambda e: len(e.word), reverse=True):
+            if entry.type != "alias" or not entry.pronunciation:
+                continue
+            pattern = re.compile(r'\b' + re.escape(entry.word) + r'\b', re.IGNORECASE)
+            if pattern.search(text):
+                text = pattern.sub(entry.pronunciation, text)
+                entry.usage_count += 1
+        return text
+
     def _make_ssml_tag(self, entry: PronunciationEntry) -> str:
         """Generate the appropriate SSML tag for a pronunciation entry."""
         if entry.type == "phoneme":

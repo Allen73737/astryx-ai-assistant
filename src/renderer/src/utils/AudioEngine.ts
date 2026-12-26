@@ -167,6 +167,100 @@ class UltraCinematicAudioEngine {
     clickOsc.stop(clickTime + 0.07);
   }
 
+  public playBootCompletion() {
+    this.unlock();
+    if (!this.ctx || !this.masterGain || !this.delayNode) return;
+    const t = this.ctx.currentTime;
+
+    // ── Staggered chord bloom (same style as boot's payoff, one step up: G major) ──
+    // Boot uses C4→E4→G4→C5 at act+2.5s. This continues upward: G4→B4→D5→G5
+    const chordNotes = [
+      { freq: 392.00, gain: 0.12 },  // G4
+      { freq: 493.88, gain: 0.10 },  // B4
+      { freq: 587.33, gain: 0.08 },  // D5
+      { freq: 783.99, gain: 0.06 },  // G5
+    ];
+    chordNotes.forEach((note, i) => {
+      const osc = this.ctx!.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.value = note.freq;
+      const g = this.ctx!.createGain();
+      const stagger = t + i * 0.06;
+      g.gain.setValueAtTime(0, stagger);
+      g.gain.linearRampToValueAtTime(note.gain, stagger + 0.12);
+      g.gain.setValueAtTime(note.gain, t + 0.8);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 2.0);
+      osc.connect(g);
+      g.connect(this.masterGain!);
+      g.connect(this.delayNode!);
+      osc.start(stagger);
+      osc.stop(t + 2.1);
+    });
+
+    // ── Shimmer wash (same as boot's shimmer but slightly brighter) ──
+    const shimmerBuffer = this.ctx.createBuffer(1, this.ctx.sampleRate * 2, this.ctx.sampleRate);
+    const shimmerData = shimmerBuffer.getChannelData(0);
+    for (let i = 0; i < shimmerBuffer.length; i++) {
+      shimmerData[i] = Math.random() * 2 - 1;
+    }
+    const shimmerSrc = this.ctx.createBufferSource();
+    shimmerSrc.buffer = shimmerBuffer;
+    const shimmerFilter = this.ctx.createBiquadFilter();
+    shimmerFilter.type = 'bandpass';
+    shimmerFilter.frequency.value = 3000;
+    shimmerFilter.Q.value = 0.5;
+    const shimmerGain = this.ctx.createGain();
+    shimmerGain.gain.setValueAtTime(0, t);
+    shimmerGain.gain.linearRampToValueAtTime(0.10, t + 0.2);
+    shimmerGain.gain.setValueAtTime(0.10, t + 0.8);
+    shimmerGain.gain.exponentialRampToValueAtTime(0.001, t + 2.0);
+    const lfo = this.ctx.createOscillator();
+    lfo.type = 'sine';
+    lfo.frequency.value = 3.5;
+    const lfoGain = this.ctx.createGain();
+    lfoGain.gain.value = 400;
+    lfo.connect(lfoGain);
+    lfoGain.connect(shimmerFilter.frequency);
+    shimmerSrc.connect(shimmerFilter);
+    shimmerFilter.connect(shimmerGain);
+    shimmerGain.connect(this.masterGain);
+    shimmerGain.connect(this.delayNode);
+    shimmerSrc.start(t);
+    lfo.start(t);
+    shimmerSrc.stop(t + 2.1);
+    lfo.stop(t + 2.1);
+
+    // ── Sub-bass thump (same as boot's sub hit) ──
+    const subOsc = this.ctx.createOscillator();
+    subOsc.type = 'sine';
+    subOsc.frequency.setValueAtTime(65.41, t);
+    subOsc.frequency.exponentialRampToValueAtTime(32.70, t + 1.2);
+    const subGain = this.ctx.createGain();
+    subGain.gain.setValueAtTime(0, t);
+    subGain.gain.linearRampToValueAtTime(0.30, t + 0.08);
+    subGain.gain.setValueAtTime(0.30, t + 0.6);
+    subGain.gain.exponentialRampToValueAtTime(0.001, t + 2.0);
+    subOsc.connect(subGain);
+    subGain.connect(this.masterGain);
+    subOsc.start(t);
+    subOsc.stop(t + 2.1);
+
+    // ── Single confirmation click (same as boot's click) ──
+    const clickOsc = this.ctx.createOscillator();
+    clickOsc.type = 'sine';
+    const clickTime = t + 1.0;
+    clickOsc.frequency.setValueAtTime(800, clickTime);
+    clickOsc.frequency.setValueAtTime(200, clickTime + 0.015);
+    const clickGain = this.ctx.createGain();
+    clickGain.gain.setValueAtTime(0, clickTime);
+    clickGain.gain.linearRampToValueAtTime(0.12, clickTime + 0.005);
+    clickGain.gain.exponentialRampToValueAtTime(0.001, clickTime + 0.06);
+    clickOsc.connect(clickGain);
+    clickGain.connect(this.masterGain);
+    clickOsc.start(clickTime);
+    clickOsc.stop(clickTime + 0.07);
+  }
+
   public playOrbState(state: string) {
     this.unlock();
     if (!this.ctx || !this.masterGain) return;

@@ -30,6 +30,22 @@ const jarvisAPI = {
     const handler = (): void => callback()
     ipcRenderer.on('shortcut:voiceToggle', handler)
     return () => ipcRenderer.removeListener('shortcut:voiceToggle', handler)
+  },
+  captureScreen: (): Promise<string> => ipcRenderer.invoke('screen:capture'),
+  onScreenHelp: (callback: (path: string) => void): (() => void) => {
+    const handler = (_e: unknown, path: string): void => callback(path)
+    ipcRenderer.on('shortcut:screenHelp', handler)
+    return () => ipcRenderer.removeListener('shortcut:screenHelp', handler)
+  },
+  onSummon: (callback: () => void): (() => void) => {
+    const handler = (): void => callback()
+    ipcRenderer.on('shortcut:summon', handler)
+    return () => ipcRenderer.removeListener('shortcut:summon', handler)
+  },
+  onDictate: (callback: () => void): (() => void) => {
+    const handler = (): void => callback()
+    ipcRenderer.on('shortcut:dictate', handler)
+    return () => ipcRenderer.removeListener('shortcut:dictate', handler)
   }
 }
 

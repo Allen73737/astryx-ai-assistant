@@ -1,39 +1,34 @@
-import { useEffect, useState } from 'react'
-import { motion, AnimatePresence } from 'framer-motion'
-import { useJarvisStore, type ConnectionStatus } from '@/stores/jarvis.store'
+import { lazy, Suspense, useEffect, useState } from 'react'
+import { motion } from 'framer-motion'
+import { useJarvisStore } from '@/stores/jarvis.store'
 import { useWebSocket } from '@/hooks/useWebSocket'
-import { useVoiceCapture } from '@/hooks/useVoiceCapture'
-import { StatusBar } from '@/components/panels/StatusBar'
-import { LeftPanel } from '@/components/panels/LeftPanel'
-import { RightPanel } from '@/components/panels/RightPanel'
-import { BottomBar } from '@/components/panels/BottomBar'
-import { AIOrb } from '@/components/core/AIOrb'
-import { HUDOverlay } from '@/components/core/HUDOverlay'
-import { FaceHUD } from '@/components/core/FaceHUD'
-import { Background } from '@/components/core/Background'
-import { BootSequence } from '@/components/core/BootSequence'
+import { useVoiceCapture, toggleDictation } from '@/hooks/useVoiceCapture'
 import { useFaceTracking } from '@/hooks/useFaceTracking'
-import { useAmbientLight } from '@/hooks/useAmbientLight'
 import { useVoiceShortcuts } from '@/hooks/useVoiceShortcuts'
+import { TopBar } from '@/components/core/TopBar'
+import { Orb } from '@/components/core/Orb'
+import { Conversation } from '@/components/core/Conversation'
+import { BottomBar } from '@/components/panels/BottomBar'
+import { FaceHUD } from '@/components/core/FaceHUD'
+import { HudFrame } from '@/components/core/HudFrame'
+import { DictationOverlay } from '@/components/DictationOverlay'
+import { CommandPalette } from '@/components/core/CommandPalette'
+import { SentinelToasts } from '@/components/core/SentinelToasts'
+import { ApprovalDialog } from '@/components/core/ApprovalDialog'
+
+// The tool panels are large (thousands of lines, many live widgets) and closed by default,
+// so they are only downloaded/parsed the first time the drawer opens.
+const RightPanel = lazy(() => import('@/components/panels/RightPanel').then((m) => ({ default: m.RightPanel })))
+const LeftPanel = lazy(() => import('@/components/panels/LeftPanel').then((m) => ({ default: m.LeftPanel })))
 
 function App(): React.JSX.Element {
-  const connectionStatus = useJarvisStore((s) => s.connectionStatus)
   const setBackendConfig = useJarvisStore((s) => s.setBackendConfig)
-  const isRightExpanded = useJarvisStore((s) => s.isRightExpanded)
+  const loadVoicesFromStorage = useJarvisStore((s) => s.loadVoicesFromStorage)
   const pendingPermissionRequest = useJarvisStore((s) => s.pendingPermissionRequest)
   const stealthMode = useJarvisStore((s) => s.stealthMode)
-  const [initialized, setInitialized] = useState(false)
-  const [booting, setBooting] = useState(true)
-  
-  const hudMode = useJarvisStore((s) => s.hudMode)
   const activeTheme = useJarvisStore((s) => s.activeTheme)
-  const leftOpen = hudMode === 'full'
-  const rightOpen = hudMode === 'full'
-
-
-  const orbState = useJarvisStore((s) => s.orbState)
-  const [isVisible, setIsVisible] = useState(true)
-  const loadVoicesFromStorage = useJarvisStore((s) => s.loadVoicesFromStorage)
+  const hasMessages = useJarvisStore((s) => s.messages.some((m) => m.role !== 'system'))
+  const [initialized, setInitialized] = useState(false)
 
   /* Initialize backend config from Electron IPC */
   useEffect(() => {
@@ -51,164 +46,87 @@ function App(): React.JSX.Element {
     init()
   }, [setBackendConfig])
 
-  /* Listen to Global Voice Shortcut */
+  /* Global voice shortcut from the main process */
   useEffect(() => {
-    if (window.jarvis && window.jarvis.onVoiceToggle) {
+    if (window.jarvis?.onVoiceToggle) {
       return window.jarvis.onVoiceToggle(() => {
         useJarvisStore.getState().sendWsMessage('manual_voice_toggle', {})
       })
     }
   }, [])
 
-  /* Load persisted voice profiles from localStorage */
+  /* Dedicated summon hotkey (Ctrl+Alt+A by default): greet and listen, or end the conversation.
+     On a cold start the backend may still be booting, so wait for the socket instead of dropping it. */
+  useEffect(() => {
+    const whenConnected = (send: () => void, tries = 90): void => {
+      if (useJarvisStore.getState().connectionStatus === 'connected') send()
+      else if (tries > 0) setTimeout(() => whenConnected(send, tries - 1), 1000)
+    }
+    const offSummon = window.jarvis?.onSummon?.(() => {
+      whenConnected(() => useJarvisStore.getState().sendWsMessage('summon', {}))
+    })
+    /* Ctrl+Alt+S: the main process already captured the screen (with Astryx hidden) */
+    const offScreen = window.jarvis?.onScreenHelp?.((path) => {
+      whenConnected(() => useJarvisStore.getState().sendWsMessage('screen_help', { path, question: '' }))
+    })
+    const offDictate = window.jarvis?.onDictate?.(toggleDictation)
+    return () => { offSummon?.(); offScreen?.(); offDictate?.() }
+  }, [])
+
   useEffect(() => {
     loadVoicesFromStorage()
   }, [loadVoicesFromStorage])
 
-  /* Connect WebSocket after initialization */
   useWebSocket()
-
-  /* Start browser-side voice capture (mic via Web Audio API) */
   useVoiceCapture()
-  
-  /* Start face tracking hook */
-  useFaceTracking()
-
-  /* Keyboard shortcuts for quick voice switching */
+  useFaceTracking()   // idle unless AR mode is switched on
   useVoiceShortcuts()
 
-  /* Ambient light adaptation based on system time */
-  const glowIntensity = useAmbientLight()
-
-  useEffect(() => {
-    // Ghost UI Reveal Trigger
-    if (orbState === 'listening' || orbState === 'speaking' || orbState === 'processing') {
-      setIsVisible(true)
-    }
-  }, [orbState])
-
-  if (booting) {
-    return <BootSequence onComplete={() => setBooting(false)} />
-  }
-
   if (!initialized) {
-    return <LoadingScreen />
-  }
-
-  // If invisible, render nothing so it doesn't block clicks (actually just opacity 0)
-  if (!isVisible) {
-    return <div className="w-full h-full bg-transparent" />
+    return <div className="app-shell-bg h-full w-full" />
   }
 
   return (
-        <div 
-      className={`relative w-[100vw] h-[100vh] overflow-hidden transition-all duration-1000 bg-astryx-obsidian theme-${activeTheme}`} 
-      id="astryx-root"
-    >
-      <Background />
+    <div className={`app-shell-bg theme-${activeTheme} relative flex h-[100vh] w-[100vw] flex-col overflow-hidden font-body text-white`} id="astryx-root">
+      <HudFrame />
+      <TopBar />
 
-      {/* Titlebar drag region */}
-      <div className="titlebar-drag absolute top-0 left-0 right-0 z-50" style={{ height: 'clamp(1.5rem, 3vw, 2.25rem)' }} />
-
-      {/* Minimize and Close Buttons manually injected into HUD */}
-      <div className="absolute flex gap-2 lg:gap-3 z-[100]" style={{ top: 'clamp(0.75rem, 2vw, 1.5rem)', right: 'clamp(0.75rem, 2vw, 1.5rem)' }}>
-        <button 
-          onClick={() => {
-            if (window.jarvis) window.jarvis.minimize()
-          }}
-          className="rounded-full bg-white/5 hover:bg-white/20 flex items-center justify-center text-astryx-text transition-colors backdrop-blur-xl border border-white/20"
-          style={{ width: 'clamp(1.75rem, 3vw, 2.5rem)', height: 'clamp(1.75rem, 3vw, 2.5rem)' }}
-          title="Minimize"
-        >
-          ─
-        </button>
-        <button 
-          onClick={() => {
-            setIsVisible(false)
-            if (window.jarvis) window.jarvis.close()
-          }}
-          className="rounded-full bg-white/5 hover:bg-white/20 flex items-center justify-center text-astryx-text transition-colors backdrop-blur-xl border border-white/20"
-          style={{ width: 'clamp(1.75rem, 3vw, 2.5rem)', height: 'clamp(1.75rem, 3vw, 2.5rem)' }}
-          title="Close"
-        >
-          ✕
-        </button>
-      </div>
-
-      {/* HUD overlay (corner brackets, scan lines) */}
-      <HUDOverlay />
-      
-      {/* Dynamic AR Face HUD overlay */}
-      <FaceHUD />
-
-      {/* Main content grid */}
-      <div className="relative z-10 w-full h-full flex flex-col" style={{ padding: 'var(--status-padding)' }}>
-        {/* Status bar */}
-        <StatusBar />
-
-        {/* Center area: Left panel + Orb + Right panel */}
-        <div className={`flex-1 flex items-stretch min-h-0 relative transition-all duration-500 ${isRightExpanded ? 'px-0 gap-0' : ''}`} style={{ marginTop: 'clamp(0.5rem, 1.5vw, 1rem)', gap: isRightExpanded ? '0' : 'var(--panel-gap)', paddingLeft: isRightExpanded ? '0' : '0', paddingRight: isRightExpanded ? '0' : '0' }}>
-          
-          {/* Left panel */}
-          <motion.div 
-            initial={{ width: 0, opacity: 0, scale: 0.95 }}
-            animate={{ 
-              width: leftOpen && !isRightExpanded ? 'var(--panel-width)' : 0, 
-              opacity: leftOpen && !isRightExpanded ? 1 : 0,
-              scale: leftOpen && !isRightExpanded ? 1 : 0.95,
-            }}
-            transition={{ type: "spring", stiffness: 250, damping: 35, mass: 1 }}
-            className="flex-shrink-0 overflow-hidden"
+      <div className="relative z-10 flex min-h-0 flex-1">
+        <main className="flex min-h-0 min-w-0 flex-1 flex-col items-center">
+          <motion.div
+            layout
+            transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
+            className={`flex shrink-0 justify-center ${hasMessages ? 'pt-0 pb-1' : 'pt-[2vh] pb-4'}`}
           >
-            <div className="w-full h-full opacity-40 hover:opacity-100 transition-opacity duration-500">
-              <LeftPanel />
-            </div>
+            <Orb compact={hasMessages} />
           </motion.div>
-
-          {/* Center orb */}
-          <div className={`flex-1 flex items-center justify-center relative z-10 transition-all duration-500 ${isRightExpanded ? 'hidden' : ''}`}>
-            <AIOrb />
+          <div className="min-h-0 w-full max-w-3xl flex-1 px-4">
+            <Conversation />
           </div>
-
-          {/* Right panel */}
-          <motion.div 
-            initial={{ width: 0, opacity: 0, scale: 0.95 }}
-            animate={{ 
-              width: rightOpen ? (isRightExpanded ? 'var(--panel-width-expanded)' : 'var(--panel-width)') : 0, 
-              opacity: rightOpen ? 1 : 0,
-              scale: rightOpen ? 1 : 0.95,
-            }}
-            transition={{ type: "spring", stiffness: 250, damping: 35, mass: 1, delay: 0.05 }}
-            className="flex-shrink-0 overflow-hidden"
-          >
-            <div className="w-full h-full opacity-40 hover:opacity-100 transition-opacity duration-500">
-              <RightPanel />
-            </div>
-          </motion.div>
-        </div>
-
-        {/* Bottom command bar */}
-        <div style={{ marginTop: 'clamp(0.75rem, 2vw, 2rem)' }}>
           <BottomBar />
-        </div>
+        </main>
+
+        <ToolsDrawer />
       </div>
 
-      {/* Stealth Mode Indicator Overlay */}
+      <DictationOverlay />
+      <FaceHUD />
+      <SentinelToasts />
+      <CommandPalette />
+      <ApprovalDialog />
+
       {stealthMode && (
-        <div className="absolute top-1.5 left-1/2 -translate-x-1/2 z-[9999] bg-[#001224]/80 border border-[#00e5ff]/30 px-3 py-1 rounded-full font-mono text-[7px] text-[#00e5ff] tracking-[0.25em] flex items-center gap-1.5 shadow-[0_0_10px_rgba(0,229,255,0.15)] pointer-events-none">
-          <span className="w-1.5 h-1.5 rounded-full bg-[#00e5ff] animate-ping" />
-          <span>STEALTH RECORD SHIELD ENGAGED (EXCLUDED FROM EXTERNAL CAPTURE)</span>
+        <div className="pointer-events-none absolute top-14 left-1/2 z-[60] -translate-x-1/2 rounded-full border border-white/15 bg-black/70 px-3 py-1 text-[11px] text-white/70">
+          Stealth mode — hidden from screen capture
         </div>
       )}
 
-      {/* Webcam permission gateway modal */}
       {pendingPermissionRequest && (
         <WebcamPermissionDialog
-          sessionId={pendingPermissionRequest.sessionId}
           onResolve={(allowed) => {
             useJarvisStore.getState().sendWsMessage('webcam_permission_response', {
               session_id: pendingPermissionRequest.sessionId,
-              allowed
+              allowed,
             })
             useJarvisStore.getState().setPendingPermissionRequest(null)
           }}
@@ -218,9 +136,59 @@ function App(): React.JSX.Element {
   )
 }
 
-/* ═══════════════════ WEBCAM GATEWAY DIALOG ═══════════════════ */
+/* ═══════════════════ TOOLS DRAWER ═══════════════════ */
 
-function WebcamPermissionDialog({ sessionId, onResolve }: { sessionId: string, onResolve: (allowed: boolean) => void }): React.JSX.Element {
+function ToolsDrawer(): React.JSX.Element | null {
+  const open = useJarvisStore((s) => s.toolsOpen)
+  const setOpen = useJarvisStore((s) => s.setToolsOpen)
+  const expanded = useJarvisStore((s) => s.isRightExpanded)
+  const [section, setSection] = useState<'tools' | 'system'>('tools')
+  const [everOpened, setEverOpened] = useState(false)
+
+  useEffect(() => {
+    if (open) setEverOpened(true)
+  }, [open])
+
+  if (!everOpened) return null
+
+  return (
+    <aside
+      className={`ui-drawer absolute inset-y-0 right-0 z-40 flex flex-col border-l border-[var(--ui-border)] bg-[var(--ui-bg)]/97 shadow-[-20px_0_60px_rgba(0,0,0,0.5)] transition-transform duration-300 ease-out ${
+        open ? 'translate-x-0' : 'pointer-events-none translate-x-full'
+      }`}
+      style={{ width: expanded ? 'min(1100px, 80vw)' : 'min(620px, 92vw)' }}
+      aria-hidden={!open}
+    >
+      <div className="flex h-11 shrink-0 items-center justify-between border-b border-white/10 px-3">
+        <div className="flex gap-1">
+          {(['tools', 'system'] as const).map((s) => (
+            <button
+              key={s}
+              onClick={() => setSection(s)}
+              className={`cursor-pointer rounded-lg px-3 py-1 text-[13px] capitalize ${
+                section === s ? 'bg-white/10 text-white' : 'text-white/50 hover:text-white'
+              }`}
+            >
+              {s}
+            </button>
+          ))}
+        </div>
+        <button onClick={() => setOpen(false)} className="cursor-pointer rounded-lg px-2 py-1 text-white/60 hover:bg-white/10 hover:text-white" title="Close tools">
+          ✕
+        </button>
+      </div>
+      <div className="min-h-0 flex-1 p-2">
+        <Suspense fallback={<div className="p-6 text-sm text-white/40">Loading…</div>}>
+          {section === 'tools' ? <RightPanel /> : <LeftPanel />}
+        </Suspense>
+      </div>
+    </aside>
+  )
+}
+
+/* ═══════════════════ WEBCAM PERMISSION ═══════════════════ */
+
+function WebcamPermissionDialog({ onResolve }: { onResolve: (allowed: boolean) => void }): React.JSX.Element {
   const [countdown, setCountdown] = useState(30)
   useEffect(() => {
     const timer = setInterval(() => {
@@ -237,101 +205,19 @@ function WebcamPermissionDialog({ sessionId, onResolve }: { sessionId: string, o
   }, [onResolve])
 
   return (
-    <div className="fixed inset-0 bg-black/70 backdrop-blur-md flex items-center justify-center z-[99999] pointer-events-auto">
-      <motion.div
-        initial={{ scale: 0.9, opacity: 0 }}
-        animate={{ scale: 1, opacity: 1 }}
-        className="panel-luxury p-8 w-[380px] text-center space-y-6 bg-gradient-to-b from-[#001224] to-[#00050d] border border-[#00e5ff]/50 shadow-[0_0_50px_rgba(0,229,255,0.25)]"
-      >
-        <div className="flex justify-center">
-          <div className="w-14 h-14 rounded-full border border-[#00e5ff] flex items-center justify-center animate-pulse shadow-[0_0_15px_rgba(0,229,255,0.25)]">
-            <span className="text-[#00e5ff] text-xl">🔒</span>
-          </div>
-        </div>
-        
-        <div className="space-y-2">
-          <h3 className="font-display text-md tracking-[0.2em] text-white">WEBCAM AUTHORIZATION GATE</h3>
-          <p className="font-mono text-[9px] text-[#00a8cc] tracking-widest leading-relaxed">
-            ASTRYX REQUESTS TEMPORARY ACCESS TO CAMERA SURVEILLANCE FEED FOR FACIAL EMOTION SCANNING.
-          </p>
-        </div>
-
-        {/* Countdown timer progress bar */}
-        <div className="space-y-1">
-          <div className="flex justify-between font-mono text-[8px] text-white/50 tracking-wider">
-            <span>GATE DISMISS IN</span>
-            <span>{countdown}s</span>
-          </div>
-          <div className="h-1 w-full bg-white/10 rounded-full overflow-hidden">
-            <div
-              className="h-full bg-[#00e5ff] transition-all duration-1000 ease-linear"
-              style={{ width: `${(countdown / 30) * 100}%` }}
-            />
-          </div>
-        </div>
-
-        <div className="flex gap-4 pt-2">
-          <button
-            onClick={() => onResolve(false)}
-            className="flex-1 py-2 rounded border border-red-500/30 hover:border-red-500 bg-red-950/10 hover:bg-red-950/30 text-red-400 font-mono text-[10px] tracking-widest uppercase transition-all cursor-pointer"
-          >
-            DENY ACCESS
+    <div className="fixed inset-0 z-[999] flex items-center justify-center bg-black/70">
+      <div className="panel-luxury w-[360px] space-y-4 p-6 text-center">
+        <h3 className="text-base font-semibold text-white">Allow camera access?</h3>
+        <p className="text-sm text-white/60">Astryx wants to use your webcam briefly for facial emotion scanning.</p>
+        <p className="text-xs text-white/40">Closes automatically in {countdown}s</p>
+        <div className="flex gap-3">
+          <button onClick={() => onResolve(false)} className="flex-1 cursor-pointer rounded-lg border border-white/15 py-2 text-sm text-white/80 hover:bg-white/5">
+            Deny
           </button>
-          <button
-            onClick={() => onResolve(true)}
-            className="flex-1 py-2 rounded border border-emerald-500/30 hover:border-emerald-500 bg-emerald-950/10 hover:bg-emerald-950/30 text-emerald-400 font-mono text-[10px] tracking-widest uppercase transition-all cursor-pointer shadow-[0_0_15px_rgba(16,185,129,0.25)]"
-          >
-            APPROVE
+          <button onClick={() => onResolve(true)} className="flex-1 cursor-pointer rounded-lg bg-[var(--color-astryx-cyan)] py-2 text-sm font-medium text-black">
+            Allow
           </button>
         </div>
-      </motion.div>
-    </div>
-  )
-}
-
-/* ═══════════════════ LOADING SCREEN ═══════════════════ */
-
-function LoadingScreen(): React.JSX.Element {
-  return (
-    <div className="w-full h-full flex items-center justify-center bg-astryx-bg">
-      <div className="text-center">
-        <div className="w-16 h-16 border-t-2 border-astryx-cyan rounded-full animate-spin mx-auto mb-4" />
-        <div className="font-mono text-xs text-astryx-cyan tracking-widest uppercase">
-          Initializing ASTRYX...
-        </div>
-      </div>
-    </div>
-  )
-}
-
-/* ═══════════════════ CONNECTION OVERLAY ═══════════════════ */
-
-function ConnectionOverlay({ status }: { status: ConnectionStatus }): React.JSX.Element {
-  const labels: Record<ConnectionStatus, string> = {
-    disconnected: 'Backend Disconnected',
-    connecting: 'Connecting to Backend...',
-    connected: 'Connected',
-    error: 'Connection Error'
-  }
-
-  const colors: Record<ConnectionStatus, string> = {
-    disconnected: 'text-astryx-amber',
-    connecting: 'text-astryx-cyan',
-    connected: 'text-astryx-emerald',
-    error: 'text-astryx-red'
-  }
-
-  return (
-    <div className="absolute bottom-20 left-1/2 -translate-x-1/2 z-50">
-      <div className="panel-hud px-6 py-3 flex items-center gap-3">
-        <div className={`status-dot ${
-          status === 'connecting' ? 'status-dot-swapping' :
-          status === 'error' ? 'status-dot-error' :
-          'status-dot-swapping'
-        }`} />
-        <span className={`font-mono text-xs tracking-wider uppercase ${colors[status]}`}>
-          {labels[status]}
-        </span>
       </div>
     </div>
   )

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useCallback } from 'react'
-import { FilesetResolver, FaceLandmarker } from '@mediapipe/tasks-vision'
+import type { FaceLandmarker } from '@mediapipe/tasks-vision'
 import { useJarvisStore } from '@/stores/jarvis.store'
 import { useARStore } from '@/stores/ar.store'
 
@@ -14,6 +14,8 @@ export function useFaceTracking() {
   const setFaceData = useARStore((s) => s.setFaceData)
 
   const initFaceLandmarker = useCallback(async () => {
+    // MediaPipe is large and only needed in AR mode — load it on first use, not at startup
+    const { FilesetResolver, FaceLandmarker } = await import('@mediapipe/tasks-vision')
     const vision = await FilesetResolver.forVisionTasks(
       'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.3/wasm'
     )

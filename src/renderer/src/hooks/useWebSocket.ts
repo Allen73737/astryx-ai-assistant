@@ -1,5 +1,5 @@
 import { useEffect, useRef, useCallback } from 'react'
-import { useJarvisStore } from '@/stores/jarvis.store'
+import { useJarvisStore, type AgentStep, type SentinelAlert, type ApprovalRequest, type BackgroundJob, type LocalModelState } from '@/stores/jarvis.store'
 
 /** WebSocket message envelope */
 interface WSMessage {
@@ -43,6 +43,7 @@ export function useWebSocket(): void {
               done: boolean
             }
             if (done) {
+              if (model && model.includes('/')) setCurrentModel(model)  // real LLM ids look like "openai/gpt-oss-20b"
               const existing = useJarvisStore.getState().messages.find((m) => m.id === id)
               if (!existing) {
                 addMessage({
@@ -56,9 +57,9 @@ export function useWebSocket(): void {
               } else {
                 updateMessage(id, content, false)
               }
-              // Text generation is complete — return to standby so input re-enables.
-              // If TTS fires, tts_start will transition to 'speaking' automatically.
-              setOrbState('standby')
+              // Text generation is complete — return to standby so input re-enables,
+              // unless the voice is still talking (the backend's 'status' event ends that).
+              if (useJarvisStore.getState().orbState !== 'speaking') setOrbState('standby')
             } else {
               /* Streaming — check if message exists */
               const existing = useJarvisStore.getState().messages.find((m) => m.id === id)
@@ -71,9 +72,9 @@ export function useWebSocket(): void {
                   model,
                   isStreaming: true
                 })
-                // Use 'processing' for text generation — 'speaking' is reserved
-                // exclusively for TTS audio playback to ensure mic mute works
-                setOrbState('processing')
+                // Use 'processing' for text generation — but never downgrade 'speaking',
+                // which keeps the mic muted while TTS audio plays
+                if (useJarvisStore.getState().orbState !== 'speaking') setOrbState('processing')
               } else {
                 updateMessage(id, content, true)
               }
@@ -107,6 +108,8 @@ export function useWebSocket(): void {
             }
             const existing = useJarvisStore.getState().tasks.find((t) => t.id === task.id)
             if (!existing) {
+              // A new request starts: the agent timeline belongs to it alone
+              if (task.status === 'running') useJarvisStore.getState().clearAgentSteps()
               addTask({ ...task, startedAt: msg.timestamp })
             } else {
               updateTask(task.id, task)
@@ -181,6 +184,89 @@ export function useWebSocket(): void {
             })
             setOrbState('error')
             setTimeout(() => setOrbState('standby'), 3000)
+            break
+          }
+
+          case 'approval_request': {
+            const req = msg.payload as unknown as ApprovalRequest
+            useJarvisStore.getState().setApprovals((list) => (list.some((a) => a.id === req.id) ? list : [...list, req]))
+            break
+          }
+
+          case 'approval_resolved': {
+            const { id } = msg.payload as { id: string }
+            useJarvisStore.getState().setApprovals((list) => list.filter((a) => a.id !== id))
+            break
+          }
+
+          case 'connectivity': {
+            useJarvisStore.getState().setOnline(!!(msg.payload as { online: boolean }).online)
+            break
+          }
+
+          case 'admin_status': {
+            const { on, seconds_left } = msg.payload as { on: boolean; seconds_left: number }
+            useJarvisStore.getState().setAdminUntil(on ? Date.now() + seconds_left * 1000 : 0)
+            break
+          }
+
+          case 'local_model': {
+            useJarvisStore.getState().setLocalModel(msg.payload as unknown as LocalModelState)
+            break
+          }
+
+          case 'jobs_data': {
+            useJarvisStore.getState().setJobs((msg.payload as { jobs: BackgroundJob[] }).jobs)
+            break
+          }
+
+          case 'history_restore': {
+            // After a restart, show where the conversation left off (only into an empty chat)
+            const { turns } = msg.payload as { turns: { ts: number; role: 'user' | 'assistant'; content: string }[] }
+            const st = useJarvisStore.getState()
+            if (turns?.length && !st.messages.some((m) => m.role !== 'system')) {
+              st.setMessages(turns.map((t, i) => ({
+                id: `restored-${i}-${t.ts}`, role: t.role, content: t.content, timestamp: t.ts * 1000,
+              })))
+            }
+            break
+          }
+
+          case 'agent_step': {
+            useJarvisStore.getState().upsertAgentStep(msg.payload as unknown as Omit<AgentStep, 'startedAt'>)
+            break
+          }
+
+          case 'sentinel_alert': {
+            const alert = msg.payload as unknown as SentinelAlert
+            useJarvisStore.getState().pushSentinelAlert(alert)
+            // Info alerts ("back online") clear themselves; warnings stay until dismissed
+            if (alert.level === 'info') setTimeout(() => useJarvisStore.getState().dismissSentinelAlert(alert.id), 8000)
+            break
+          }
+
+          case 'emotion': {
+            useJarvisStore.getState().setEmotion((msg.payload as { emotion: string }).emotion)
+            break
+          }
+
+          case 'capture_screen_request': {
+            // Backend asked to see the screen ("look at my screen") — capture with Astryx hidden
+            const { question } = (msg.payload || {}) as { question?: string }
+            window.jarvis?.captureScreen?.().then((path) => {
+              useJarvisStore.getState().sendWsMessage('screen_help', { path, question: question || '' })
+            })
+            break
+          }
+
+          case 'routine_fired': {
+            // Scheduled routine / reminder → desktop notification even when Astryx is hidden
+            const { title, body } = msg.payload as { title: string; body?: string }
+            try {
+              new Notification(title, { body: body || '', silent: true })
+            } catch {
+              // notifications unavailable
+            }
             break
           }
 

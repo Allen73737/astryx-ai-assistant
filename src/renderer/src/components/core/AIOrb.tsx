@@ -2,6 +2,7 @@ import { useJarvisStore, type OrbState } from '@/stores/jarvis.store'
 import { motion, useAnimationFrame } from 'framer-motion'
 import { useEffect, useRef, useState, useCallback } from 'react'
 import { audioEngine } from '@/utils/AudioEngine'
+import { resumeAudioContext } from '@/hooks/useVoiceCapture'
 
 const STATE_COLORS: Record<OrbState, string> = {
   standby: '#00e5ff',
@@ -128,6 +129,7 @@ function useCanvasParticles(canvasRef: React.RefObject<HTMLCanvasElement | null>
 
 export function AIOrb() {
   const orbState = useJarvisStore((s) => s.orbState)
+  const sendWsMessage = useJarvisStore((s) => s.sendWsMessage)
   const colorStr = STATE_COLORS[orbState] || STATE_COLORS.standby
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const orbRef = useRef<HTMLDivElement>(null)
@@ -164,15 +166,25 @@ export function AIOrb() {
   const coreScale = orbState === 'processing' ? [0.9, 1.3, 0.9] : 1
   const blurAmount = orbState === 'listening' ? 'blur(20px)' : 'blur(40px)'
 
+  const handleOrbClick = () => {
+    resumeAudioContext()
+    audioEngine.playClick()
+    sendWsMessage('manual_voice_toggle', {})
+  }
+
   return (
     <div className="w-full h-full flex items-center justify-center relative pointer-events-none">
       <motion.div
         ref={orbRef}
-        className="relative flex items-center justify-center"
+        onClick={handleOrbClick}
+        className="relative flex items-center justify-center pointer-events-auto cursor-pointer select-none"
         style={{ width: 'var(--orb-size-max)', height: 'var(--orb-size-max)', maxWidth: '520px', maxHeight: '520px' }}
         initial={{ scale: 0.8, opacity: 0 }}
         animate={{ scale: 1, opacity: 1 }}
+        whileHover={{ scale: 1.02 }}
+        whileTap={{ scale: 0.97 }}
         transition={{ duration: 2, ease: [0.16, 1, 0.3, 1] }}
+        title="Click Astryx Core to Toggle Voice Command"
       >
         {/* Shockwave ring */}
         {shockwave > 0 && (

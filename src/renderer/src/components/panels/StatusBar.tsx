@@ -111,6 +111,25 @@ export function StatusBar(): React.JSX.Element {
             🖥️ {hudMode === 'full' ? 'FULL' : 'MIN'}
           </button>
         </motion.div>
+
+        {/* 50 Must-Have Cognitive Nodes Badge */}
+        <motion.div
+          className="glass-premium px-3 py-2 flex items-center gap-2 pointer-events-auto cursor-pointer hover:border-cyan-400/50 transition-all"
+          initial={{ opacity: 0, x: -20 }}
+          animate={{ opacity: 1, x: 0 }}
+          transition={{ duration: 0.8, delay: 0.2 }}
+          onClick={() => {
+            audioEngine.playElevate()
+            useJarvisStore.getState().setActiveTab('labs')
+            useJarvisStore.getState().setActiveLab('intelligence-matrix')
+          }}
+          title="Click to open 50 Must-Have Intelligence Matrix Control Center"
+        >
+          <span className="w-2 h-2 rounded-full bg-cyan-400 animate-ping" />
+          <span className="font-mono text-[9px] text-cyan-300 font-bold tracking-widest uppercase">
+            50/50 NODES ONLINE ⚡
+          </span>
+        </motion.div>
       </div>
 
       <div className="flex flex-wrap gap-2 lg:gap-4">

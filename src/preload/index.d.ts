@@ -33,6 +33,10 @@ interface JarvisAPI {
   openProjector: (displayId: number) => Promise<boolean>
   onToggleAR: (callback: () => void) => () => void
   onVoiceToggle?: (callback: () => void) => () => void
+  onSummon?: (callback: () => void) => () => void
+  onDictate?: (callback: () => void) => () => void
+  captureScreen?: () => Promise<string>
+  onScreenHelp?: (callback: (path: string) => void) => () => void
   setContentProtection?: (enable: boolean) => void
 }
 

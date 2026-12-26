@@ -17,7 +17,51 @@ export type OrbState = 'standby' | 'listening' | 'processing' | 'speaking' | 'ex
 
 export type ConnectionStatus = 'disconnected' | 'connecting' | 'connected' | 'error'
 
-export type RightTab = 'dialogue' | 'memory' | 'suggestions' | 'trackers' | 'news' | 'labs' | 'ide' | 'goat'
+export type RightTab = 'dialogue' | 'memory' | 'suggestions' | 'trackers' | 'news' | 'labs' | 'ide' | 'goat' | 'mcp' | 'nutrition' | 'diary' | 'personal' | 'protocols' | 'insights'
+
+/** One tool call in the agent loop, streamed live by the backend (tool_registry._run_one) */
+export interface AgentStep {
+  id: string
+  tool: string
+  input?: string
+  output?: string
+  status: 'running' | 'done' | 'error'
+  ms?: number
+  startedAt: number
+}
+
+export interface ApprovalRequest {
+  id: string
+  tool: string
+  reason: string
+  detail: string
+}
+
+export interface LocalModelState {
+  engine: 'lmstudio' | 'native' | null
+  model: string
+  status: 'idle' | 'loading' | 'ready' | 'error'
+  detail: string
+}
+
+export interface BackgroundJob {
+  id: string
+  title: string
+  status: 'running' | 'done' | 'failed' | 'cancelled'
+  step: number
+  started: number
+  finished: number | null
+  result: string
+}
+
+/** Proactive alert from the backend Sentinel (battery, disk, network, sustained load) */
+export interface SentinelAlert {
+  id: string
+  level: 'info' | 'warning' | 'critical'
+  title: string
+  body: string
+  at: string
+}
 
 export interface NewsArticle {
   title: string
@@ -168,7 +212,35 @@ interface JarvisStore {
 
   /* News state */
   activeTab: RightTab
+  /** Tone of the current spoken reply (voice_engine.EMOTION_PROSODY) — tints the orb */
+  emotion: string
+  setEmotion: (emotion: string) => void
   setActiveTab: (tab: RightTab) => void
+  /** Tools drawer (side panels) — closed by default, opened on demand */
+  toolsOpen: boolean
+  setToolsOpen: (open: boolean) => void
+  /** Tool calls of the request in flight, shown as a live timeline in the conversation */
+  agentSteps: AgentStep[]
+  upsertAgentStep: (step: Omit<AgentStep, 'startedAt'>) => void
+  clearAgentSteps: () => void
+  sentinelAlerts: SentinelAlert[]
+  pushSentinelAlert: (alert: SentinelAlert) => void
+  dismissSentinelAlert: (id: string) => void
+  paletteOpen: boolean
+  setPaletteOpen: (open: boolean) => void
+  /** Risky actions waiting for the user's okay (backend core/approvals.py) */
+  approvals: ApprovalRequest[]
+  setApprovals: (fn: (list: ApprovalRequest[]) => ApprovalRequest[]) => void
+  online: boolean
+  setOnline: (online: boolean) => void
+  /** Admin mode lapses on its own; this is when (ms epoch), 0 when off */
+  adminUntil: number
+  setAdminUntil: (until: number) => void
+  jobs: BackgroundJob[]
+  setJobs: (jobs: BackgroundJob[]) => void
+  /** Offline model managed by backend core/local_runtime.py */
+  localModel: LocalModelState
+  setLocalModel: (state: LocalModelState) => void
   newsData: NewsDataset | null
   setNewsData: (data: NewsDataset | null) => void
 
@@ -184,7 +256,7 @@ interface JarvisStore {
   liveNotesSource: 'mic' | 'system' | null
   setLiveNotesSource: (source: 'mic' | 'system' | null) => void
   liveNotesContent: string
-  setLiveNotesContent: (content: string) => void
+  setLiveNotesContent: (content: string | ((prev: string) => string)) => void
 
   /* Voice settings */
   selectedVoice: string
@@ -293,7 +365,7 @@ export const useJarvisStore = create<JarvisStore>((set, get) => ({
   removeTask: (id) => set((s) => ({ tasks: s.tasks.filter((t) => t.id !== id) })),
 
   /* Models */
-  currentModel: 'qwen2.5-3b-instruct-q4_k_m',
+  currentModel: '',  // set from the first chat response (the backend routes between Groq models)
   models: [
     { id: 'qwen2.5-3b-instruct-q4_k_m', name: 'Qwen 2.5 3B (Active)', status: 'loaded' },
     { id: 'microsoft_Phi-4-mini-instruct-Q4_K_M', name: 'Phi-4 Mini 3.8B', status: 'unloaded' },
@@ -375,8 +447,35 @@ export const useJarvisStore = create<JarvisStore>((set, get) => ({
   setActiveTheme: (activeTheme) => set({ activeTheme }),
 
   /* News state */
-  activeTab: 'dialogue',
-  setActiveTab: (activeTab) => set({ activeTab }),
+  activeTab: 'trackers',
+  emotion: 'neutral',
+  setEmotion: (emotion) => set({ emotion }),
+  // Switching to any tool tab opens the drawer; the conversation itself lives in the main view
+  setActiveTab: (activeTab) => set(activeTab === 'dialogue' ? { activeTab } : { activeTab, toolsOpen: true }),
+  toolsOpen: false,
+  setToolsOpen: (toolsOpen) => set({ toolsOpen }),
+  agentSteps: [],
+  upsertAgentStep: (step) => set((s) => {
+    const existing = s.agentSteps.find((x) => x.id === step.id)
+    if (existing) return { agentSteps: s.agentSteps.map((x) => (x.id === step.id ? { ...x, ...step } : x)) }
+    return { agentSteps: [...s.agentSteps, { ...step, startedAt: Date.now() }].slice(-12) }
+  }),
+  clearAgentSteps: () => set({ agentSteps: [] }),
+  sentinelAlerts: [],
+  pushSentinelAlert: (alert) => set((s) => ({ sentinelAlerts: [alert, ...s.sentinelAlerts.filter((a) => a.id !== alert.id)].slice(0, 4) })),
+  dismissSentinelAlert: (id) => set((s) => ({ sentinelAlerts: s.sentinelAlerts.filter((a) => a.id !== id) })),
+  paletteOpen: false,
+  setPaletteOpen: (paletteOpen) => set({ paletteOpen }),
+  approvals: [],
+  setApprovals: (fn) => set((s) => ({ approvals: fn(s.approvals) })),
+  online: true,
+  setOnline: (online) => set({ online }),
+  adminUntil: 0,
+  setAdminUntil: (adminUntil) => set({ adminUntil, isAdmin: adminUntil > Date.now() }),
+  jobs: [],
+  setJobs: (jobs) => set({ jobs }),
+  localModel: { engine: null, model: '', status: 'idle', detail: '' },
+  setLocalModel: (localModel) => set({ localModel }),
   newsData: null,
   setNewsData: (newsData) => set({ newsData }),
 
@@ -392,10 +491,13 @@ export const useJarvisStore = create<JarvisStore>((set, get) => ({
   liveNotesSource: null,
   setLiveNotesSource: (liveNotesSource) => set({ liveNotesSource }),
   liveNotesContent: '',
-  setLiveNotesContent: (liveNotesContent) => set({ liveNotesContent }),
+  setLiveNotesContent: (content) =>
+    set((s) => ({
+      liveNotesContent: typeof content === 'function' ? content(s.liveNotesContent) : content,
+    })),
 
   /* Voice settings */
-  selectedVoice: 'en-GB-RyanNeural',
+  selectedVoice: 'ml-IN-MidhunNeural',
   setSelectedVoice: (selectedVoice) => set({ selectedVoice }),
   voiceSettingsOpen: false,
   setVoiceSettingsOpen: (voiceSettingsOpen) => set({ voiceSettingsOpen }),
@@ -509,7 +611,7 @@ export const useJarvisStore = create<JarvisStore>((set, get) => ({
       pitch: '+3Hz',
     },
   ],
-  activeProfileId: 'professional',
+  activeProfileId: 'malayalam-male',
   setActiveProfileId: (activeProfileId) => set({ activeProfileId }),
   addVoiceProfile: (profile) =>
     set((s) => ({ voiceProfiles: [...s.voiceProfiles, profile] })),
@@ -523,7 +625,7 @@ export const useJarvisStore = create<JarvisStore>((set, get) => ({
     set((s) => ({
       voiceProfiles: s.voiceProfiles.filter((p) => p.id !== id),
       activeProfileId:
-        s.activeProfileId === id ? 'professional' : s.activeProfileId,
+        s.activeProfileId === id ? 'malayalam-male' : s.activeProfileId,
     })),
   loadVoicesFromStorage: () => {
     try {

@@ -7,8 +7,29 @@ import json
 from typing import Callable, Awaitable, Any
 import structlog
 from agents.automation import automation
+from core.tool_catalog import tool_help
 
 logger = structlog.get_logger(__name__)
+
+# Generation / recording tools legitimately run for minutes; everything else should answer quickly.
+_SLOW_TOOLS = {"PPT", "PPT_MERGE", "MEETING", "RESEARCH", "DEBATE", "AGENT", "AGENTFORGE", "NEWSLETTER",
+               "IMAGEN", "DASH", "SPEEDTEST", "RECORD", "PROTOCOL", "DELEGATE", "TRENDS", "PREDICT", "IDE",
+               "ANTIGRAVITY", "WEBAGENT", "HOME", "MCP"}
+
+
+def _spelling_key(text: str) -> str:
+    """Same text, whichever way it was encoded: Malayalam chillu letters exist as one character or as three."""
+    for old, new in (("ന്\u200d", "ൻ"), ("ര്\u200d", "ർ"), ("ല്\u200d", "ൽ"), ("ള്\u200d", "ൾ"), ("ണ്\u200d", "ൺ")):
+        text = text.replace(old, new)
+    return re.sub(r"[\s\u200b-\u200d]+", " ", text).strip().lower()
+
+
+_ADDS_RECORDS = {"ROUTINE", "TODO", "CALENDAR", "MAIL", "NOTES", "MEMORY", "FINANCE", "HEALTH", "JOB"}
+
+
+def _tool_timeout(tag: str) -> int:
+    return 600 if tag in _SLOW_TOOLS else 120
+
 
 class ToolRegistry:
     def __init__(self):
@@ -36,7 +57,7 @@ class ToolRegistry:
             "CALENDAR": self._handle_calendar,
             "MAIL": self._handle_mail,
             "NETWORK": self._handle_network,
-            "INDEX": automation.index_search,
+            "INDEX": self._handle_files,   # old name: now the full-text file index
             "DEBUG": self._handle_debug,
             "CAMERA": self._handle_camera,
             "YOUTUBE": self._handle_youtube,
@@ -84,8 +105,83 @@ class ToolRegistry:
             "AGENTFORGE": self._handle_agent_forge,
             "PPT_MERGE": self._handle_ppt_merge,
             "IDE": self._handle_ide,
-            "ANTIGRAVITY": self._handle_ide
+            "ANTIGRAVITY": self._handle_ide,
+            "READSCREEN": self._handle_readscreen,
+            "LOGMEAL": self._handle_logmeal,
+            "GETDIARY": self._handle_getdiary,
+            "REDACT": self._handle_redact,
+            "MCP": self._handle_mcp,
+            "LOCATION": self._handle_location,
+            "DICTATION_HISTORY": self._handle_dictation_history,
+            "BRIEFING": self._handle_briefing,
+            "ROUTINE": self._handle_routine,
+            "SCREEN": self._handle_screen,
+            "PROTOCOL": self._handle_protocol,
+            "SENTINEL": self._handle_sentinel,
+            "BROWSE": self._handle_browse,
+            "APP": self._handle_app,
+            "WEBAGENT": self._handle_webagent,
+            "JOB": self._handle_job,
+            "FILES": self._handle_files,
+            "ACTIVITY": self._handle_activity,
+            "HISTORY": self._handle_history,
+            "HOME": self._handle_home,
+            "TOOLHELP": tool_help,
         }
+
+    async def _handle_webagent(self, data: str) -> str:
+        from core.browser_agent import browser_agent
+        return await browser_agent.handle_command(data)
+
+    async def _handle_job(self, data: str) -> str:
+        from core.jobs import jobs
+        return await jobs.handle_command(data)
+
+    async def _handle_files(self, data: str) -> str:
+        from core.file_index import file_index
+        return await file_index.handle_command(data)
+
+    async def _handle_activity(self, data: str) -> str:
+        from core.activity_log import activity_log
+        return await activity_log.handle_command(data)
+
+    async def _handle_history(self, data: str) -> str:
+        from core.conversation_store import conversation_store
+        import asyncio
+        return await asyncio.to_thread(conversation_store.handle_command, data)
+
+    async def _handle_home(self, data: str) -> str:
+        from core.home_assistant import home_assistant
+        return await home_assistant.handle_command(data)
+
+    async def _handle_browse(self, data: str) -> str:
+        from core.browser_bridge import browser_bridge
+        return await browser_bridge.handle_command(data)
+
+    async def _handle_app(self, data: str) -> str:
+        from core.app_launcher import app_launcher
+        return await app_launcher.handle_command(data)
+
+    async def _handle_protocol(self, data: str) -> str:
+        from core.protocols import protocols
+        return await protocols.handle_command(data)
+
+    async def _handle_sentinel(self, data: str) -> str:
+        from core.sentinel import sentinel
+        return await sentinel.handle_command(data)
+
+    async def _handle_routine(self, data: str) -> str:
+        from core.routines import routines
+        return await routines.handle_command(data)
+
+    async def _handle_screen(self, data: str) -> str:
+        from api.websockets import ws_manager
+        await ws_manager.broadcast_typed("capture_screen_request", {"question": data.strip()})
+        return "Capturing the user's screen now; the analysis will be shown and spoken separately. Just say you're taking a look."
+
+    async def _handle_briefing(self, data: str) -> str:
+        from core.personal_curator import personal_curator
+        return await personal_curator.handle_command(data)
         
     async def _handle_file_write(self, data: str) -> str:
         # Expected format: "path|content"
@@ -171,13 +267,12 @@ class ToolRegistry:
         return await automation.analyze_screen(data.strip())
 
     async def _handle_memory(self, data: str) -> str:
-        parts = data.split("|", 1)
-        if len(parts) == 2:
-            return await automation.manage_memory(parts[0].strip(), parts[1].strip())
-        return await automation.manage_memory("retrieve", "")
+        from core.long_term_memory import long_term_memory
+        return await long_term_memory.handle_tool(data)
 
     async def _handle_weather(self, data: str) -> str:
-        return await automation.get_weather()
+        place = data.split("|")[-1].strip()
+        return await automation.get_weather("" if place.lower() in ("", "now", "today", "tomorrow", "here") else place)
 
     async def _handle_ghost(self, data: str) -> str:
         return await automation.ghost_control(data)
@@ -195,13 +290,12 @@ class ToolRegistry:
         return "Invalid TRANSLATE format. Expected text|lang_code"
 
     async def _handle_calendar(self, data: str) -> str:
-        parts = data.split("|", 1)
-        if len(parts) == 2:
-            return await automation.manage_calendar(parts[0].strip(), parts[1].strip())
-        return await automation.manage_calendar(data.strip())
+        from core.calendar_hub import calendar_hub
+        return await calendar_hub.handle_command(data)
 
     async def _handle_mail(self, data: str) -> str:
-        return await automation.read_emails()
+        from core.mail_client import mail_client
+        return await mail_client.handle_command(data)
 
     async def _handle_network(self, data: str) -> str:
         return await automation.scan_network()
@@ -334,49 +428,112 @@ class ToolRegistry:
     async def _handle_proactive(self, data: str) -> str:
         return await automation.get_proactive_suggestions()
 
-    async def process_response(self, text: str) -> tuple[str, bool]:
+    async def process_response(self, text: str, quiet: bool = False,
+                               done: set[tuple[str, str]] | None = None) -> tuple[str, bool]:
         """
+        `done` (one set per request) stops a repeated call from adding the same reminder or to-do twice.
+
         Parses LLM output for tool execution tags.
         e.g., <CMD>dir</CMD>
         Returns: (Processed output string, Whether a tool was executed)
         """
         executed_any = False
         final_text = text
-        
-        for tag, func in self.tools.items():
-            pattern = f"<{tag}>(.*?)</{tag}>"
-            matches = re.finditer(pattern, text, re.DOTALL)
-            
-            for match in matches:
-                executed_any = True
-                content = match.group(1).strip()
-                logger.info("executing_tool", tool=tag, content=content[:50])
-                
-                try:
-                    from core.security import security_manager
-                    security_manager.log_action(tag, content)
-                    result = await func(content)
-                    # Append result to output log
-                    final_text += f"\n\n[System Result: {result}]"
-                except Exception as e:
-                    logger.error("tool_execution_failed", error=str(e))
-                    final_text += f"\n\n[System Error: {str(e)}]"
-                    
+
+        # Only real tool calls count: ignore tags the model merely mentions while reasoning
+        # (<think> blocks, incl. an unclosed trailing one) or shows as examples in code fences.
+        scan_text = re.sub(r"<think>.*?(?:</think>|$)", "", text, flags=re.DOTALL | re.IGNORECASE)
+        scan_text = re.sub(r"```.*?(?:```|$)", "", scan_text, flags=re.DOTALL)
+
+        # Run calls in the order the model wrote them: a later call may depend on an earlier one
+        # (write a file, then open it). Models sometimes write <Routine>…</Routine>: any case is accepted.
+        for match in self._call_pattern().finditer(scan_text):
+            tag = match.group(1).upper()
+            content = match.group(2).strip()
+            # Do not execute if this is a documentation example in markdown or contains code fences
+            if content.startswith("```") or "```" in content or "`" in content or "\n#" in content:
+                continue
+            executed_any = True
+            if done is not None and tag in _ADDS_RECORDS:
+                key = (tag, _spelling_key(content))
+                if key in done:
+                    final_text += "\n\n[System Result: Already done earlier in this request; not repeated.]"
+                    continue
+                done.add(key)
+            final_text += await self._run_one(tag, content, quiet=quiet)
+
         return final_text, executed_any
+
+    def _call_pattern(self) -> re.Pattern:
+        if getattr(self, "_pattern_for", None) != len(self.tools):
+            names = "|".join(sorted(map(re.escape, self.tools), key=len, reverse=True))
+            self._pattern = re.compile(rf"<({names})>(.*?)</\1>", re.DOTALL | re.IGNORECASE)
+            self._pattern_for = len(self.tools)
+        return self._pattern
+
+    async def _run_one(self, tag: str, content: str, quiet: bool = False) -> str:
+        """Execute one tool call with approval, a timeout and telemetry, reporting it live to the agent timeline.
+
+        quiet=True (background jobs) keeps it out of the foreground request's timeline.
+        """
+        import asyncio
+        import time
+        import uuid
+        from api.websockets import ws_manager
+        from core.approvals import approvals, policy
+        from core.security import security_manager
+        from core import telemetry
+
+        async def emit(payload: dict) -> None:
+            if not quiet:
+                await ws_manager.broadcast_typed("agent_step", payload)
+
+        step_id = uuid.uuid4().hex[:8]
+        logger.info("executing_tool", tool=tag, content=content[:50])
+        reason = policy(tag, content)
+        if reason:
+            await emit({"id": step_id, "tool": tag, "input": f"Waiting for approval: {reason}", "status": "running"})
+            if not await approvals.request(tag, content, reason):
+                security_manager.log_action(tag, content, status="declined")
+                telemetry.record(tag, "declined", 0)
+                await emit({"id": step_id, "tool": tag, "status": "error", "output": "Declined by user", "ms": 0})
+                return (f"\n\n[System Error: The user declined this action ({reason}). Do not retry it; "
+                        "ask what they'd like instead.]")
+
+        started = time.perf_counter()
+        await emit({"id": step_id, "tool": tag, "input": content[:160], "status": "running"})
+        try:
+            security_manager.log_action(tag, content)
+            result = await asyncio.wait_for(self.tools[tag](content), timeout=_tool_timeout(tag))
+            status, block = "done", f"\n\n[System Result: {result}]"
+            summary = str(result)
+        except asyncio.TimeoutError:
+            status, summary = "error", f"{tag} timed out after {_tool_timeout(tag)} s"
+            block = f"\n\n[System Error: {summary}]"
+        except Exception as e:
+            logger.error("tool_execution_failed", tool=tag, error=str(e))
+            status, summary = "error", str(e)
+            block = f"\n\n[System Error: {summary}]"
+        ms = int((time.perf_counter() - started) * 1000)
+        telemetry.record(tag, status, ms)
+        await emit({"id": step_id, "tool": tag, "status": status, "output": summary[:240], "ms": ms})
+        return block
 
     async def _handle_ppt(self, data: str) -> str:
         parts = data.split("|")
         action = parts[0].strip().lower()
         
         if action == "generate":
-            # Format: generate|topic|slide_count|font_key|layout_key|custom_instructions
+            # Format: generate|topic|slide_count|font_key|layout_key|custom_instructions|design_key
+            # Empty / "auto" fields let the art director pick a style that suits the topic.
             topic = parts[1].strip() if len(parts) > 1 else "Technology"
             slide_count = int(parts[2].strip()) if len(parts) > 2 and parts[2].strip().isdigit() else 6
-            font_key = parts[3].strip() if len(parts) > 3 and parts[3].strip() else "segoe-ui"
-            layout_key = parts[4].strip() if len(parts) > 4 and parts[4].strip() else "neon-dark"
+            font_key = parts[3].strip() if len(parts) > 3 and parts[3].strip() else "auto"
+            layout_key = parts[4].strip() if len(parts) > 4 and parts[4].strip() else "auto"
             custom_instructions = parts[5].strip() if len(parts) > 5 else ""
+            design_key = parts[6].strip() if len(parts) > 6 and parts[6].strip() else "auto"
             from core.ppt_generator import generate_ppt
-            return await generate_ppt(topic, slide_count, font_key, layout_key, custom_instructions)
+            return await generate_ppt(topic, slide_count, font_key, layout_key, custom_instructions, design_key)
         elif action == "restyle":
             # Format: restyle|filePath|font_key|layout_key
             file_path = parts[1].strip() if len(parts) > 1 else ""
@@ -397,6 +554,9 @@ class ToolRegistry:
         elif action == "layouts":
             from core.ppt_generator import get_available_layouts
             return json.dumps(get_available_layouts())
+        elif action == "designs":
+            from core.ppt_generator import get_available_designs
+            return json.dumps(get_available_designs())
         else:
             from core.ppt_generator import generate_ppt
             return await generate_ppt(data)
@@ -513,6 +673,59 @@ class ToolRegistry:
             return res.get("result", "No result")
         else:
             return f"Antigravity IDE Ready. Workspace: {antigravity_ide.workspace}"
+
+    async def _handle_readscreen(self, data: str) -> str:
+        from core.screen_reader import screen_reader
+        res = await screen_reader.read_screen_content()
+        return json.dumps(res, default=str)
+
+    async def _handle_logmeal(self, data: str) -> str:
+        from core.nutrition_tracker import nutrition_tracker
+        res = nutrition_tracker.log_meal(data.strip())
+        return json.dumps(res, default=str)
+
+    async def _handle_getdiary(self, data: str) -> str:
+        from core.diary_summarizer import diary_summarizer
+        entries = diary_summarizer.get_entries()
+        return json.dumps(entries, default=str)
+
+    async def _handle_redact(self, data: str) -> str:
+        from core.pii_redactor import pii_redactor
+        return pii_redactor.redact(data)
+
+    async def _handle_mcp(self, data: str) -> str:
+        from core.mcp_runner import mcp_runner, format_result
+        parts = [p.strip() for p in data.split("|")]
+        action = parts[0].lower()
+        if action == "list":
+            return json.dumps(mcp_runner.list_servers(), default=str)
+        if action == "tools":
+            return mcp_runner.prompt_block().strip() or "No MCP servers are running."
+        if action == "register" and len(parts) >= 3:
+            return json.dumps(mcp_runner.register_server(parts[1], "|".join(parts[2:])))
+        if action == "remove" and len(parts) >= 2:
+            return await mcp_runner.remove_server(parts[1])
+        if action == "call":
+            parts = parts[1:]
+        # call|server|tool|json  (the 'call|' prefix is optional for older prompts)
+        if len(parts) < 2:
+            return "Usage: <MCP>call|server|tool|{json args}</MCP>, <MCP>tools</MCP>, <MCP>list</MCP>"
+        s_name, t_name = parts[0], parts[1]
+        raw_args = "|".join(parts[2:]) or "{}"
+        try:
+            args = json.loads(raw_args)
+        except ValueError:
+            return f"The arguments for {s_name}|{t_name} must be valid JSON."
+        return format_result(await mcp_runner.call_tool(s_name, t_name, args))
+
+    async def _handle_location(self, data: str) -> str:
+        from core.geo_location import geo_location
+        return json.dumps(geo_location.get_location(), default=str)
+
+    async def _handle_dictation_history(self, data: str) -> str:
+        from core.dictation_history import dictation_history
+        return json.dumps(dictation_history.get_history(), default=str)
+
 
 # Singleton
 tool_registry = ToolRegistry()

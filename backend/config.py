@@ -17,6 +17,7 @@ class Settings(BaseSettings):
 
     # ── Local Inference ──
     LOCAL_MODELS_DIR: Path = Path.home() / ".lmstudio" / "models"
+    LOCAL_CONTEXT: int = 8192             # tokens for offline models (core/local_runtime.py)
 
     # ── Model Roster ──
     MODEL_CONVERSATION: str = "qwen2.5-0.5b-instruct-q4_k_m"
@@ -28,9 +29,31 @@ class Settings(BaseSettings):
 
     # ── Groq API ──
     GROQ_API_KEY: str = ""
-    GROQ_MODEL_CONVERSATION: str = "llama-3.1-8b-instant"
-    GROQ_MODEL_CODING: str = "llama-3.3-70b-versatile"
-    GROQ_MODEL_ROUTER: str = "llama-3.1-8b-instant"
+    GROQ_MODEL_CONVERSATION: str = "openai/gpt-oss-20b"
+    GROQ_MODEL_CODING: str = "openai/gpt-oss-120b"
+    GROQ_MODEL_ROUTER: str = "openai/gpt-oss-120b"
+    GROQ_TIMEOUT_S: float = 6.0
+    # Tokens per minute your Groq plan allows per model (free plan: 8000). Learned from Groq's replies at run time.
+    GROQ_TPM: int = 8000
+    # Vision (screen-aware help): first model that answers wins
+    GROQ_MODELS_VISION: list[str] = ["qwen/qwen3.8-27b", "meta-llama/llama-4-scout-17b-16e-instruct"]
+
+    # ── Agent loop ──
+    # Tool rounds per request: search → read → act → verify needs several, not one
+    AGENT_MAX_STEPS: int = 6
+    # Tool output fed back to the model is clipped to this many characters to keep context lean
+    AGENT_OBSERVATION_CHARS: int = 6000
+
+    # ── Voice output ──
+    VOICE_OUTPUT_ENABLED: bool = True     # False = silent mode on start (replies shown, not spoken)
+
+    # ── Personal data features (all local) ──
+    ACTIVITY_LOG_ENABLED: bool = True     # foreground-window history for "what was I doing on…"
+    FILE_INDEX_ENABLED: bool = True       # full-text index of Documents / Desktop / Downloads
+
+    # ── Home Assistant (optional) ──
+    HA_URL: str = ""                      # e.g. http://homeassistant.local:8123
+    HA_TOKEN: str = ""                    # long-lived access token from your HA profile
 
     # ── Server ──
     HOST: str = "0.0.0.0"
@@ -43,14 +66,35 @@ class Settings(BaseSettings):
 
     # ── Voice ──
     WAKE_WORD_MODEL: str = "hey_jarvis"
-    STT_MODEL: str = "tiny"
-    TTS_VOICE: str = "af_heart"
-    VAD_SENSITIVITY: int = 7  # 1 (most sensitive) to 10 (most strict)
+    STT_MODEL: str = "base"
+    TTS_VOICE: str = "ml-IN-MidhunNeural"
+    # English sentences are always read by a native English voice (never an Indian-English one).
+    # Multilingual neural voices are Microsoft's most natural; en-GB-RyanNeural for a British butler.
+    TTS_ENGLISH_VOICE: str = "en-US-AndrewMultilingualNeural"
+    TTS_ENGLISH_VOICE_FEMALE: str = "en-US-AvaMultilingualNeural"
+    # Malayalam speech is recognised by Google (Whisper misspells most Malayalam words). Audio goes to Google only
+    # after the wake word or while dictating. False = Whisper only.
+    STT_GOOGLE_MALAYALAM: bool = True
+    MALAYALAM_TYPING_ENABLED: bool = True  # Manglish → മലയാളം in the message box (Google Input Tools)
+    VAD_SENSITIVITY: int = 3  # 1 (most sensitive) to 10 (most strict)
 
     # ── Unsplash API (for PPT image downloads) ──
     # Get your own keys: https://unsplash.com/developers
-    UNSPLASH_ACCESS_KEY: str = "U7nqaPYJPn3GuRN0V35a4yF_587epAih8Ub9IY2j4yo"
-    UNSPLASH_SECRET_KEY: str = "G-La4-2W-gYT0SGakN_hu3HmcL1oifGSRXbhG_Vsc-o"  # Reserved for future OAuth use
+    UNSPLASH_ACCESS_KEY: str = ""
+    UNSPLASH_SECRET_KEY: str = ""  # Reserved for future OAuth use
+    # Pexels (https://www.pexels.com/api/) — primary PPT image source (JARVIS_PEXELS_API_KEY)
+    PEXELS_API_KEY: str = ""
+
+    # ── Email (IMAP read / SMTP send) — Gmail: create an App Password at myaccount.google.com/apppasswords
+    EMAIL_ADDRESS: str = ""
+    EMAIL_APP_PASSWORD: str = ""
+    EMAIL_IMAP_HOST: str = "imap.gmail.com"
+    EMAIL_SMTP_HOST: str = "smtp.gmail.com"
+    EMAIL_SMTP_PORT: int = 465
+
+    # ── Calendar feeds — private iCal URLs, comma separated
+    # (Google Calendar → Settings → your calendar → "Secret address in iCal format"; Outlook → Publish calendar)
+    CALENDAR_ICS_URLS: str = ""
 
     # ── Swap Manager ──
     MODEL_SWAP_COOLDOWN_S: int = 30
@@ -58,7 +102,7 @@ class Settings(BaseSettings):
 
     class Config:
         env_prefix = "JARVIS_"
-        env_file = ".env"
+        env_file = [str(Path(__file__).resolve().parent / ".env"), ".env"]
         extra = "ignore"
 
 

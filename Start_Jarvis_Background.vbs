@@ -1,3 +1,3 @@
 Set WshShell = CreateObject("WScript.Shell")
 WshShell.CurrentDirectory = "c:\My_Project\Jarvis"
-WshShell.Run "cmd.exe /c npm run start:all", 0, False
+WshShell.Run "cmd.exe /c Start_Jarvis.bat", 0, False
