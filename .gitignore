@@ -22,3 +22,4 @@ backend/data/undo/
 backend/data/macros.json
 backend/data/providers.json
 backend/data/triggers.json
+backend/data/skills/

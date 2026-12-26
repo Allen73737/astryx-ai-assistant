@@ -140,6 +140,9 @@ TOOL_DOCS |= {
     "LEARN":
         "<LEARN>action</LEARN> (tasks the user teaches by doing: start|name begins watching, stop saves, run|name repeats it, "
         "run|name|old text=>new text repeats it typing something different, show|name, list, delete|name)",
+    "SKILL":
+        "<SKILL>action</SKILL> (build yourself a new tool when none fits, for something that will be needed again: "
+        "create|short_name|exactly what it does and its input fields separated by |; run|name|input; list; show|name; delete|name)",
     "TRIGGER":
         "<TRIGGER>action</TRIGGER> (WHEN something happens DO something; for times use ROUTINE: add|file|folder|pattern|what to do in plain words e.g. "
         "add|file|~/Downloads|*.pdf|Summarise the new PDF; add|app_open|name|do; add|app_close|name|do; add|email|words in sender or "
@@ -192,6 +195,7 @@ _HINTS: dict[str, str] = {
     "PROACTIVE": r"suggest\w*",
     "DESKTOP": r"excel|word|notepad|paint|photoshop|settings|window|app|program|click|type|press|button|menu|shortcut|whatsapp",
     "LEARN": r"watch me|learn|taught|teach|show you|recording|the (?:usual|same) (?:way|steps)|repeat",
+    "SKILL": r"skills?|new tool|build (?:yourself|a tool)|calculat\w*|convert\w*",
     "TRIGGER": r"when(?:ever)?|if|as soon as|every time|triggers?|automatically",
     "UNDO": r"undo|undone|revert|reverse|restore|put (?:it|that|them) back",
     "ANALYST": r"analy[sz]e my|my (?:spending|data|habits)|insights?",

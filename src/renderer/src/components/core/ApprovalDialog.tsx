@@ -52,9 +52,9 @@ export function ApprovalDialog(): React.JSX.Element {
             <div className="mt-4 flex flex-wrap items-center gap-2">
               <button className="ui-btn ui-btn-primary" onClick={() => answer(true)} autoFocus>Approve</button>
               <button className="ui-btn" onClick={() => answer(false)}>Deny</button>
-              <button className="ui-btn ml-auto text-[12px]" onClick={() => answer(true, true)} title={`Don't ask again for ${current.tool} until Astryx restarts`}>
+              {current.can_remember !== false && <button className="ui-btn ml-auto text-[12px]" onClick={() => answer(true, true)} title={`Don't ask again for ${current.tool} until Astryx restarts`}>
                 Allow {current.tool} for this session
-              </button>
+              </button>}
             </div>
             <p className="mt-3 text-[11.5px] text-white/35">You can also say “yes” or “no”. <span className="ui-kbd">Esc</span> denies.</p>
           </motion.div>

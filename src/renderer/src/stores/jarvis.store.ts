@@ -35,6 +35,7 @@ export interface ApprovalRequest {
   tool: string
   reason: string
   detail: string
+  can_remember?: boolean
 }
 
 export interface LocalModelState {

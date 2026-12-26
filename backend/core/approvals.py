@@ -21,6 +21,8 @@ import structlog
 logger = structlog.get_logger(__name__)
 
 TIMEOUT_S = 120
+# "Allow for this session" would wave through code nobody has read
+NEVER_REMEMBER = {"SKILL"}
 
 YES_RE = re.compile(r"^\s*(yes|yeah|yep|yup|sure|ok(ay)?|approve[d]?|allow|go ahead|do it|confirm(ed)?|proceed|"
                     r"അതെ|ശരി|ചെയ്തോളൂ|ചെയ്യൂ)(?![\w\u0D00-\u0D7F])", re.IGNORECASE)   # \b fails after Malayalam vowel signs
@@ -64,6 +66,7 @@ def policy(tag: str, content: str) -> str | None:
         return "Register a new MCP server (runs a program on your computer)"
     if tag in ("SMS", "SELFDESTRUCT", "ROUTER", "BLUETOOTH"):
         return f"{tag.capitalize()} action"
+    # DESKTOP and SKILL ask from inside core/desktop_agent.py and core/skill_forge.py, where the risk is known
     # HOME: locks/covers/alarms are checked by device type inside core/home_assistant.py
     return None
 
@@ -85,13 +88,14 @@ class Approvals:
 
     async def request(self, tag: str, content: str, reason: str) -> bool:
         """Ask the user; resolves True (approved) or False (denied / timed out)."""
-        if tag in self.session_allowed:
+        if tag in self.session_allowed and tag not in NEVER_REMEMBER:
             return True
         from api.websockets import ws_manager
         from core.voice_engine import voice_engine
         rid = uuid.uuid4().hex[:8]
         fut: asyncio.Future = asyncio.get_running_loop().create_future()
-        item = {"id": rid, "tool": tag, "reason": reason, "detail": content[:1500]}
+        item = {"id": rid, "tool": tag, "reason": reason, "detail": content[:12000],
+                "can_remember": tag not in NEVER_REMEMBER}
         self.pending[rid], self._futures[rid] = item, fut
         logger.info("approval_requested", tool=tag, reason=reason)
         await ws_manager.broadcast_typed("approval_request", item)
@@ -111,7 +115,7 @@ class Approvals:
         fut = self._futures.get(rid)
         if not fut or fut.done():
             return False
-        if approved and remember:
+        if approved and remember and self.pending[rid]["tool"] not in NEVER_REMEMBER:
             self.session_allowed.add(self.pending[rid]["tool"])
         logger.info("approval_resolved", id=rid, approved=approved, remember=remember)
         fut.set_result(approved)

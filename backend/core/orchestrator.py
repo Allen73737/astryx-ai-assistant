@@ -437,12 +437,13 @@ class Orchestrator:
                     live_block = await web_intel.live_context(intent, spoken=spoken)
                 except Exception as e:
                     logger.warning("live_context_failed", error=str(e))
+            from core.skill_forge import skill_forge
             learned = ("\nTASKS the user taught you — repeat with <LEARN>run|name</LEARN>: " + ", ".join(list(macros.saved)[:30]) + "\n"
                        if macros.saved else "")
             # Small local models drown in the full prompt (≈100 tools); they get the offline essentials
             base_prompt = LOCAL_SYSTEM_PROMPT if local_mode else (
                 BASE_PROMPT + tools_block(intent, *reversed(self._recent_intents)) + mcp_runner.prompt_block()
-                + learned
+                + skill_forge.prompt_block() + learned
                 + CODE_AND_AGENT_STYLE + (FOOTBALL_VIEW if FOOTBALL_RE.search(intent) else ""))
             self._recent_intents.append(intent[:300])
             messages = [

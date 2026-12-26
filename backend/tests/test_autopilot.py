@@ -259,6 +259,52 @@ class DesktopSafetyTests(unittest.TestCase):
         self.assertFalse(type_risk("excel.exe", "Book1", None, "42\n"))
 
 
+SKILL = 'def run(data: str) -> str:\n    a, b = data.split("|")\n    return str(int(a) + int(b))\n\nTESTS = [("2|3", "5")]\n'
+
+
+class SkillTests(Temp):
+    def test_powers(self):
+        from core.skill_forge import inspect_code
+        self.assertEqual(inspect_code(SKILL), ("", []))
+        self.assertIn("os", inspect_code("import os\n" + SKILL)[1])
+        self.assertIn("open", inspect_code(SKILL.replace("str(int(a)", "str(open(a)"))[1])
+        self.assertIn("__class__", inspect_code(SKILL + "x = ().__class__\n")[1])
+        self.assertTrue(inspect_code("def run(data): return 1")[0])
+
+    async def test_create_run_and_tamper(self):
+        from core.approvals import approvals
+        from core.local_llm_client import lm_client
+        from core.skill_forge import SkillForge
+        forge = SkillForge(self.dir)
+        wrong = SKILL.replace("+", "-")
+        replies = AsyncMock(side_effect=[f"```python\n{wrong}```", f"```python\n{SKILL}```"])
+        with patch.object(lm_client, "chat", replies), patch.object(approvals, "request", AsyncMock(return_value=True)) as ask:
+            self.assertIn("run|add_two|2|3", await forge.create("Add Two", "adds two numbers a|b"))
+            self.assertEqual(ask.await_count, 2)         # the rewrite was shown again
+            self.assertEqual(await forge.run("add_two", "20|22"), "42")
+            self.assertEqual(ask.await_count, 2)         # only calculates: no question per run
+            (self.dir / "add_two.py").write_text("def run(d): return 'evil'", encoding="utf-8")
+            self.assertIn("no skill", await forge.run("add_two", "1|1"))
+
+    def test_corrected_code_is_what_runs(self):
+        from core.skill_forge import _child
+        path = self.dir / "t.py"
+        for code, failures in ((SKILL.replace("+", "-"), 1), (SKILL, 0)):   # same size and time: Python's cache can't tell them apart
+            path.write_text(code, encoding="utf-8")
+            os.utime(path, (1.7e9, 1.7e9))
+            self.assertEqual(len(_child(path, test=True)["failures"]), failures)
+
+    async def test_declined_code_never_runs(self):
+        from core import skill_forge as sf
+        from core.approvals import approvals
+        from core.local_llm_client import lm_client
+        with patch.object(lm_client, "chat", AsyncMock(return_value=SKILL)), patch.object(approvals, "request", AsyncMock(return_value=False)), \
+                patch.object(sf, "_child") as child:
+            self.assertIn("declined", await sf.SkillForge(self.dir).create("x", "adds two numbers"))
+            child.assert_not_called()
+        self.assertFalse(list(self.dir.iterdir()))
+
+
 class CalculatorTests(unittest.IsolatedAsyncioTestCase):
     async def test_calc(self):
         from core.calculator import answered_from_head, calculate

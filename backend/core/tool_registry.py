@@ -15,7 +15,7 @@ logger = structlog.get_logger(__name__)
 # Generation / recording tools legitimately run for minutes; everything else should answer quickly.
 _SLOW_TOOLS = {"PPT", "PPT_MERGE", "MEETING", "RESEARCH", "DEBATE", "AGENT", "AGENTFORGE", "NEWSLETTER",
                "IMAGEN", "DASH", "SPEEDTEST", "RECORD", "PROTOCOL", "DELEGATE", "TRENDS", "PREDICT", "IDE",
-               "ANTIGRAVITY", "WEBAGENT", "HOME", "MCP", "DESKTOP", "LEARN"}
+               "ANTIGRAVITY", "WEBAGENT", "HOME", "MCP", "DESKTOP", "LEARN", "SKILL"}
 
 
 def _spelling_key(text: str) -> str:
@@ -133,6 +133,7 @@ class ToolRegistry:
             "CALC": calculate,
             "DESKTOP": self._handle_desktop,
             "LEARN": self._handle_learn,
+            "SKILL": self._handle_skill,
             "TRIGGER": self._handle_trigger,
             "UNDO": self._handle_undo,
         }
@@ -144,6 +145,10 @@ class ToolRegistry:
     async def _handle_learn(self, data: str) -> str:
         from core.macros import macros
         return await macros.handle_command(data)
+
+    async def _handle_skill(self, data: str) -> str:
+        from core.skill_forge import skill_forge
+        return await skill_forge.handle_command(data)
 
     async def _handle_trigger(self, data: str) -> str:
         from core.triggers import triggers
