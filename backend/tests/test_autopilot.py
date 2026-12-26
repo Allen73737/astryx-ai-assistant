@@ -20,6 +20,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
 
+from core import undo as undo_mod  # noqa: E402
+from core.context import request_id  # noqa: E402
 
 
 class Temp(unittest.IsolatedAsyncioTestCase):
@@ -27,6 +29,85 @@ class Temp(unittest.IsolatedAsyncioTestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.dir = Path(self._tmp.name).resolve()
         self.addCleanup(self._tmp.cleanup)
+
+
+class UndoTests(Temp):
+    def setUp(self):
+        super().setUp()
+        p = patch.object(undo_mod, "DATA", self.dir)
+        p.start()
+        self.addCleanup(p.stop)
+        self.undo = undo_mod.Undo(self.dir / "undo.json")
+        request_id.set("r1")
+
+    async def do(self, tag, content, fn):
+        before = await self.undo.prepare(tag, content)
+        fn()
+        return await self.undo.commit(tag, content, before)
+
+    async def test_overwritten_file_comes_back(self):
+        f = self.dir / "a.txt"
+        f.write_text("old", encoding="utf-8")
+        self.assertTrue(await self.do("FILE", f"{f}|new", lambda: f.write_text("new", encoding="utf-8")))
+        self.assertIn("Undone", await self.undo.undo_last())
+        self.assertEqual(f.read_text(encoding="utf-8"), "old")
+
+    async def test_file_edited_since_is_left_alone(self):
+        f = self.dir / "a.txt"
+        f.write_text("old", encoding="utf-8")
+        await self.do("FILE", f"{f}|new", lambda: f.write_text("new", encoding="utf-8"))
+        f.write_text("the user's own later work", encoding="utf-8")
+        self.assertIn("edited since", await self.undo.undo_last())
+        self.assertEqual(f.read_text(encoding="utf-8"), "the user's own later work")
+
+    async def test_move_and_grouping(self):
+        a, b = self.dir / "a.txt", self.dir / "b.txt"
+        a.write_text("1"), b.write_text("2")
+        sub = self.dir / "sub"
+        sub.mkdir()
+        for f in (a, b):     # one request moved both: one undo brings both back
+            self.assertTrue(await self.do("FILEMANAGE", f"move|{f}|{sub}", lambda f=f: f.rename(sub / f.name)))
+        await self.undo.undo_last()
+        self.assertTrue(a.exists() and b.exists())
+        self.assertFalse(list(sub.iterdir()))
+        self.assertIn("nothing I can undo", await self.undo.undo_last())
+
+    async def test_database_rows(self):
+        db = self.dir / "todo.db"
+        with sqlite3.connect(db) as c:
+            c.execute("CREATE TABLE todos (id INTEGER PRIMARY KEY, task TEXT, blob BLOB)")
+            c.execute("INSERT INTO todos VALUES (1, 'keep', x'00ff'), (2, 'gone', NULL)")
+        c.close()
+
+        def change():
+            con = sqlite3.connect(db)
+            con.execute("DELETE FROM todos WHERE id=2")
+            con.execute("UPDATE todos SET task='changed' WHERE id=1")
+            con.execute("INSERT INTO todos VALUES (3, 'added', NULL)")
+            con.commit(), con.close()
+        self.assertTrue(await self.do("TODO", "delete|2", change))
+        self.assertIn("Undone", await self.undo.undo_last())
+        con = sqlite3.connect(db)
+        self.assertEqual(con.execute("SELECT * FROM todos ORDER BY id").fetchall(), [(1, "keep", b"\x00\xff"), (2, "gone", None)])
+        con.close()
+
+    async def test_reading_changes_nothing(self):
+        self.assertFalse(await self.do("TODO", "list", lambda: None))
+        self.assertIsNone(await self.undo.prepare("SEARCH", "x"))
+
+    def test_phrases(self):
+        for t in ("undo that", "Astryx, undo it please", "revert the last change", "undo"):
+            self.assertTrue(undo_mod.UNDO_RE.search(t), t)
+        for t in ("undo the bold formatting in my document", "how do I undo a git commit", "don't undo that"):
+            self.assertFalse(undo_mod.UNDO_RE.search(t), t)
+
+    async def test_recycle_bin_round_trip(self):
+        f = self.dir / f"astryx undo test {time.time_ns()}.txt"
+        f.write_text("bin", encoding="utf-8")
+        import send2trash
+        self.assertTrue(await self.do("FILEMANAGE", f"delete|{f}", lambda: send2trash.send2trash(str(f))))
+        self.assertIn("Undone", await self.undo.undo_last())
+        self.assertEqual(f.read_text(encoding="utf-8"), "bin")
 
 
 class ProviderTests(unittest.TestCase):

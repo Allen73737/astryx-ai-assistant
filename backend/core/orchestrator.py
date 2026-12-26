@@ -12,6 +12,7 @@ import re
 import structlog
 
 from core import malayalam
+from core.context import request_id
 from core.local_llm_client import lm_client
 from core.model_manager import model_manager, SwapState
 from core.tool_catalog import select_tools, tools_block
@@ -189,6 +190,7 @@ class Orchestrator:
         self.current_task = asyncio.current_task()
 
         msg_id = str(uuid.uuid4())
+        request_id.set(msg_id)
         target_model: str | None = None
 
         # Fast-path: presentation slide commands during slideshow
@@ -252,8 +254,13 @@ class Orchestrator:
         from core.mail_client import mail_client, SEND_CONFIRM_RE, SEND_CANCEL_RE
         from core.long_term_memory import long_term_memory
         from core.screen_assist import screen_assist
+        from core.undo import UNDO_RE, undo
         direct_reply = None
-        if mail_client.pending_draft and SEND_CONFIRM_RE.search(message):
+        if UNDO_RE.search(intent):
+            direct_reply = await undo.undo_last()
+            if is_ml and direct_reply.startswith("Undone") and "Couldn't" not in direct_reply:
+                direct_reply = "ശരി, അത് പഴയപടിയാക്കി."
+        elif mail_client.pending_draft and SEND_CONFIRM_RE.search(message):
             direct_reply = await mail_client.send_pending()      # only a user message can send mail
         elif mail_client.pending_draft and SEND_CANCEL_RE.search(message):
             direct_reply = mail_client.cancel_pending()

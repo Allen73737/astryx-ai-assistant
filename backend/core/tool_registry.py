@@ -24,7 +24,7 @@ def _spelling_key(text: str) -> str:
     return re.sub(r"[\s\u200b-\u200d]+", " ", text).strip().lower()
 
 
-_ADDS_RECORDS = {"ROUTINE", "TODO", "CALENDAR", "MAIL", "NOTES", "MEMORY", "FINANCE", "HEALTH", "JOB"}
+_ADDS_RECORDS = {"ROUTINE", "TODO", "CALENDAR", "MAIL", "NOTES", "MEMORY", "FINANCE", "HEALTH", "JOB", "UNDO"}
 
 
 def _tool_timeout(tag: str) -> int:
@@ -127,7 +127,12 @@ class ToolRegistry:
             "HISTORY": self._handle_history,
             "HOME": self._handle_home,
             "TOOLHELP": tool_help,
+            "UNDO": self._handle_undo,
         }
+
+    async def _handle_undo(self, data: str) -> str:
+        from core.undo import undo
+        return await undo.handle_command(data)
 
     async def _handle_webagent(self, data: str) -> str:
         from core.browser_agent import browser_agent
@@ -187,7 +192,8 @@ class ToolRegistry:
         # Expected format: "path|content"
         parts = data.split("|", 1)
         if len(parts) == 2:
-            return await automation.write_file(parts[0], parts[1])
+            from core.undo import real_path
+            return await automation.write_file(real_path(parts[0]), parts[1])
         return "Invalid file write format. Expected path|content"
 
     async def _handle_filemanage(self, data: str) -> str:
@@ -197,6 +203,9 @@ class ToolRegistry:
             return "Invalid FILEMANAGE format. Expected action|arg1|arg2..."
         
         action = parts[0].lower()
+        from core.undo import real_path
+        n_paths = 1 if action == "find" else 2      # "~", %VARS% and quotes work in paths
+        parts[1:1 + n_paths] = [real_path(p) for p in parts[1:1 + n_paths] if p]
         if action == "find":
             if len(parts) >= 3:
                 return await automation.find_file(parts[1], parts[2])
@@ -481,6 +490,7 @@ class ToolRegistry:
         import uuid
         from api.websockets import ws_manager
         from core.approvals import approvals, policy
+        from core.undo import undo
         from core.security import security_manager
         from core import telemetry
 
@@ -504,7 +514,11 @@ class ToolRegistry:
         await emit({"id": step_id, "tool": tag, "input": content[:160], "status": "running"})
         try:
             security_manager.log_action(tag, content)
-            result = await asyncio.wait_for(self.tools[tag](content), timeout=_tool_timeout(tag))
+            before = await undo.prepare(tag, content)
+            try:
+                result = await asyncio.wait_for(self.tools[tag](content), timeout=_tool_timeout(tag))
+            finally:
+                await undo.commit(tag, content, before)
             status, block = "done", f"\n\n[System Result: {result}]"
             summary = str(result)
         except asyncio.TimeoutError:

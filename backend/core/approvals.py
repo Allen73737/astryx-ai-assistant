@@ -41,8 +41,9 @@ def policy(tag: str, content: str) -> str | None:
     if tag in ("CMD", "PYTHON"):
         return f"Run {'a shell command' if tag == 'CMD' else 'Python code'} on your computer"
     if tag == "FILE":
-        path = parts[0] if parts else ""
-        if path and os.path.exists(os.path.expanduser(path)):
+        from core.undo import real_path
+        path = real_path(parts[0]) if parts and parts[0] else ""
+        if path and os.path.exists(path):
             return f"Overwrite the existing file {path}"
         return None
     if tag == "FILEMANAGE" and action in ("delete", "move", "unzip"):

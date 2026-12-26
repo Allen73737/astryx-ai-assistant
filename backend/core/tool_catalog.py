@@ -128,6 +128,12 @@ TOOL_DOCS: dict[str, str] = {
         "<SENTINEL>report</SENTINEL> (live system health sweep: CPU, memory, disks, battery, network, heaviest processes and a verdict; 'status' for recent proactive alerts)",
 }
 
+TOOL_DOCS |= {
+    "UNDO":
+        "<UNDO>last</UNDO> (reverse everything the previous request changed: files, reminders, triggers, to-dos, notes, calendar, "
+        "expenses, brightness; or list, or an id from the list)",
+}
+
 # Useful in almost any conversation, so always described
 CORE_TOOLS = ("APP", "SEARCH", "BROWSE", "CMD", "FILE", "SYSTEM", "ROUTINE", "MEMORY", "FILES")
 
@@ -168,6 +174,7 @@ _HINTS: dict[str, str] = {
     "AVATAR": r"avatar",
     "ROBOTICS": r"drone|robot\w*",
     "PROACTIVE": r"suggest\w*",
+    "UNDO": r"undo|undone|revert|reverse|restore|put (?:it|that|them) back",
     "ANALYST": r"analy[sz]e my|my (?:spending|data|habits)|insights?",
     "REVIEW": r"review.*code|code.*review|bugs?",
     "DASH": r"dashboard",
