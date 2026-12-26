@@ -7,6 +7,7 @@ import json
 from typing import Callable, Awaitable, Any
 import structlog
 from agents.automation import automation
+from core.calculator import calculate
 from core.tool_catalog import tool_help
 
 logger = structlog.get_logger(__name__)
@@ -127,6 +128,7 @@ class ToolRegistry:
             "HISTORY": self._handle_history,
             "HOME": self._handle_home,
             "TOOLHELP": tool_help,
+            "CALC": calculate,
             "UNDO": self._handle_undo,
         }
 

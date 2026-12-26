@@ -129,13 +129,16 @@ TOOL_DOCS: dict[str, str] = {
 }
 
 TOOL_DOCS |= {
+    "CALC":
+        "<CALC>expression</CALC> (exact arithmetic: + - * / ** sqrt() round() avg() etc. Always use it for sums, percentages, "
+        "interest and conversions; never work figures out yourself)",
     "UNDO":
         "<UNDO>last</UNDO> (reverse everything the previous request changed: files, reminders, triggers, to-dos, notes, calendar, "
         "expenses, brightness; or list, or an id from the list)",
 }
 
 # Useful in almost any conversation, so always described
-CORE_TOOLS = ("APP", "SEARCH", "BROWSE", "CMD", "FILE", "SYSTEM", "ROUTINE", "MEMORY", "FILES")
+CORE_TOOLS = ("APP", "CALC", "SEARCH", "BROWSE", "CMD", "FILE", "SYSTEM", "ROUTINE", "MEMORY", "FILES")
 
 # English wording that points to a tool (Malayalam is matched through its English translation)
 _HINTS: dict[str, str] = {

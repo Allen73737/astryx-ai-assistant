@@ -141,5 +141,20 @@ class ProviderTests(unittest.TestCase):
         self.assertLess(client._cooling("@mistral"), 8)
 
 
+class CalculatorTests(unittest.IsolatedAsyncioTestCase):
+    async def test_calc(self):
+        from core.calculator import answered_from_head, calculate
+        self.assertIn("= 10,379.17", await calculate("500000*0.0075/(1-(1+0.0075)**-60)"))
+        self.assertIn("= 1,500", await calculate("1,000 + 500"))
+        self.assertIn("= 3", await calculate("avg(2, 4)"))
+        self.assertIn("= 5,898.75", await calculate("18.5% of 24750 + 1320"))
+        self.assertIn("= 1", await calculate("10 % 3"))
+        for bad in ("__import__('os')", "9**9**9", "().__class__", "1/0", "open('x')", "'a'*9"):
+            self.assertTrue((await calculate(bad)).startswith("Error"), bad)
+        self.assertTrue(answered_from_head("what is 18% of 2450", "It's 441."))
+        self.assertFalse(answered_from_head("remind me at 6 on the 12th", "Set for 18:00."))
+        self.assertFalse(answered_from_head("what is 18% of 2450", "Shall I include tax?"))
+
+
 if __name__ == "__main__":
     unittest.main()
