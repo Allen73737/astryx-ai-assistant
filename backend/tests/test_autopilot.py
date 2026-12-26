@@ -21,7 +21,7 @@ if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
 
 from core import macros as macros_mod, undo as undo_mod, verifier  # noqa: E402
-from core.context import request_id  # noqa: E402
+from core.context import request_id, source  # noqa: E402
 
 
 class Temp(unittest.IsolatedAsyncioTestCase):
@@ -305,6 +305,65 @@ class SkillTests(Temp):
         self.assertFalse(list(self.dir.iterdir()))
 
 
+class PhoneTests(Temp):
+    def setUp(self):
+        super().setUp()
+        from core.phone_link import PhoneLink
+        self.p = PhoneLink(self.dir / "phone.json")
+        self.p._token = "t"
+        self.p._api = AsyncMock(return_value={})
+        self.p._handle = AsyncMock()
+
+    def msg(self, chat, text, kind="private", age=0):
+        return {"update_id": 1, "message": {"chat": {"id": chat, "type": kind}, "from": {"id": chat}, "text": text, "date": time.time() - age}}
+
+    async def test_pairing_and_strangers(self):
+        self.p.new_code()
+        code = self.p._code
+        await self.p._update(self.msg(1, "hello"))
+        await self.p._update(self.msg(1, "000000" if code != "000000" else "111111"))
+        self.assertFalse(self.p.paired)
+        await self.p._update(self.msg(2, code))
+        self.assertEqual(self.p.conf["chat_id"], 2)
+        await self.p._update(self.msg(1, "open chrome"))
+        await self.p._update(self.msg(1, code))
+        await self.p._update(self.msg(2, "from a group", kind="group"))
+        await self.p._update(self.msg(2, "yesterday's order", age=5000))
+        self.p._handle.assert_not_awaited()
+        self.assertEqual(self.p.conf["chat_id"], 2)
+        await self.p._update(self.msg(2, "open chrome"))
+        self.p._handle.assert_awaited_once_with("open chrome")
+
+    async def test_code_guessing_is_cut_off(self):
+        self.p.new_code()
+        code = self.p._code
+        for i in range(5):
+            await self.p._update(self.msg(1, f"{(int(code) + i + 1) % 10**6:06d}"))
+        await self.p._update(self.msg(1, code))
+        self.assertFalse(self.p.paired)
+
+    async def test_stranger_cannot_approve(self):
+        from core.approvals import approvals
+        self.p.conf = {"chat_id": 2}
+        q = lambda who: {"update_id": 1, "callback_query": {"id": "q", "from": {"id": who}, "data": "yes:abc"}}   # noqa: E731
+        with patch.object(approvals, "resolve", return_value=True) as resolve:
+            await self.p._update(q(1))
+            resolve.assert_not_called()
+            await self.p._update(q(2))
+            resolve.assert_called_once_with("abc", True)
+
+    async def test_only_phone_requests_are_answered_there(self):
+        self.p.conf = {"chat_id": 2}
+        done = {"done": True, "content": "x", "reply": "**Hi** <APP>open|x</APP>"}
+        with patch.object(self.p, "send", AsyncMock()) as send:
+            await self.p._on_event("chat_response", done)
+            send.assert_not_awaited()
+            token = source.set("phone")
+            await self.p._on_event("chat_response", done)
+            source.reset(token)
+            send.assert_awaited_once_with("Hi")
+
+
 class CalculatorTests(unittest.IsolatedAsyncioTestCase):
     async def test_calc(self):
         from core.calculator import answered_from_head, calculate
@@ -363,6 +422,14 @@ class ToolRunTests(Temp):
         self.assertFalse(set(TOOL_DOCS) - set(tool_registry.tools))
         self.assertIn("TRIGGER", select_tools("when a pdf lands in downloads summarise it"))
         self.assertIn("DESKTOP", select_tools("click the bold button in the excel window"))
+
+    def test_policy(self):
+        from core.approvals import NEVER_REMEMBER, policy
+        self.assertTrue(policy("SANDBOX", "python|print(1)"))
+        self.assertTrue(policy("LEARN", "run|x"))
+        self.assertTrue(policy("PHONE", "file|c:/x"))
+        self.assertIsNone(policy("PHONE", "send|hi"))
+        self.assertIn("SKILL", NEVER_REMEMBER)
 
 
 if __name__ == "__main__":

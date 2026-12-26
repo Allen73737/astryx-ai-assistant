@@ -857,7 +857,8 @@ class VoiceEngine:
         so sentence N+1 is ready by the time sentence N finishes playing.
         This method is the SOLE controller of the speaking state (mic is muted throughout).
         """
-        if self.silent:
+        from core.context import source
+        if self.silent or source.get() == "phone":     # asked from the phone: the answer goes there
             # Silent mode: replies are shown, not spoken. Drain the queue so the producer never blocks.
             while await sentence_queue.get() is not None:
                 pass

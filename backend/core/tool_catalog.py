@@ -151,6 +151,8 @@ TOOL_DOCS |= {
     "UNDO":
         "<UNDO>last</UNDO> (reverse everything the previous request changed: files, reminders, triggers, to-dos, notes, calendar, "
         "expenses, brightness; or list, or an id from the list)",
+    "PHONE":
+        "<PHONE>action</PHONE> (the user's phone, through Telegram: send|text, screenshot, file|path)",
 }
 
 # Useful in almost any conversation, so always described
@@ -198,6 +200,7 @@ _HINTS: dict[str, str] = {
     "SKILL": r"skills?|new tool|build (?:yourself|a tool)|calculat\w*|convert\w*",
     "TRIGGER": r"when(?:ever)?|if|as soon as|every time|triggers?|automatically",
     "UNDO": r"undo|undone|revert|reverse|restore|put (?:it|that|them) back",
+    "PHONE": r"(?:my|the) phone|telegram|mobile|send me",
     "ANALYST": r"analy[sz]e my|my (?:spending|data|habits)|insights?",
     "REVIEW": r"review.*code|code.*review|bugs?",
     "DASH": r"dashboard",

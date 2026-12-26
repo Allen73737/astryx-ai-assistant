@@ -21,6 +21,7 @@ import structlog
 logger = structlog.get_logger(__name__)
 
 TIMEOUT_S = 120
+PHONE_TIMEOUT_S = 300
 # "Allow for this session" would wave through code nobody has read
 NEVER_REMEMBER = {"SKILL"}
 
@@ -44,6 +45,8 @@ def policy(tag: str, content: str) -> str | None:
         return f"Run {'a shell command' if tag == 'CMD' else 'Python code' if tag == 'PYTHON' else 'code'} on your computer"
     if tag == "LEARN" and action in ("run", "replay", "do"):
         return f"Repeat the task you showed me: {parts[1] if len(parts) > 1 else ''}"
+    if tag == "PHONE" and action == "file":
+        return "Send a file to your phone through Telegram"
     if tag == "FILE":
         from core.undo import real_path
         path = real_path(parts[0]) if parts and parts[0] else ""
@@ -90,6 +93,7 @@ class Approvals:
         """Ask the user; resolves True (approved) or False (denied / timed out)."""
         if tag in self.session_allowed and tag not in NEVER_REMEMBER:
             return True
+        from core.context import source
         from api.websockets import ws_manager
         from core.voice_engine import voice_engine
         rid = uuid.uuid4().hex[:8]
@@ -103,7 +107,7 @@ class Approvals:
         if voice_engine._in_conversation:
             asyncio.create_task(voice_engine.speak(f"I need your okay first: {reason}. Shall I go ahead?"))
         try:
-            return await asyncio.wait_for(asyncio.shield(fut), timeout=TIMEOUT_S)
+            return await asyncio.wait_for(asyncio.shield(fut), timeout=PHONE_TIMEOUT_S if source.get() == "phone" else TIMEOUT_S)
         except asyncio.TimeoutError:
             return False
         finally:

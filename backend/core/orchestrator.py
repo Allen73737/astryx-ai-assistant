@@ -667,6 +667,7 @@ class Orchestrator:
                 await ws_manager.broadcast_typed("chat_response", {
                     "id": msg_id,
                     "content": accumulated_ui_text,
+                    "reply": strip_emotion_tags(final_text),     # the answer without tool output (phone)
                     "model": target_model,
                     "done": True,
                 })

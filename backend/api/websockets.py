@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import time
 import uuid
@@ -18,6 +19,8 @@ class ConnectionManager:
 
     def __init__(self) -> None:
         self.active_connections: list[WebSocket] = []
+        # async (type, payload) callbacks that also hear every broadcast (core/phone_link.py)
+        self.listeners: list = []
         self._pending_permissions: dict[str, asyncio.Event] = {}
         self._permission_results: dict[str, bool] = {}
 
@@ -70,6 +73,9 @@ class ConnectionManager:
     async def broadcast_typed(self, msg_type: str, payload: dict[str, Any]) -> None:
         """Broadcast a typed message to all connections."""
         await self.send_message(msg_type, payload)
+        if msg_type != "chat_response" or payload.get("done"):      # not for every streamed word
+            for listener in self.listeners:
+                asyncio.create_task(listener(msg_type, payload))
 
     async def request_webcam_permission(self) -> bool:
         """Broadcast a webcam permission request to frontend and wait for a response."""
