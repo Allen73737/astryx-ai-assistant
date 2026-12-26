@@ -92,7 +92,10 @@ async def lifespan(app: FastAPI):
     from core.long_term_memory import long_term_memory
     routines.start()
 
+    # "When this happens, do that"
+    from core.triggers import triggers
     from core.providers import providers
+    triggers.start()
     asyncio.create_task(providers.connect_from_env())
 
     # Situational awareness: battery, disk, connectivity and sustained-load alerts

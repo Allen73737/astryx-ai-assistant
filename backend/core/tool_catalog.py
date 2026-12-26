@@ -137,6 +137,11 @@ TOOL_DOCS |= {
         "controls), click|n, double|n, right|n, type|n|text (type|0|text types at the cursor), keys|ctrl+s, scroll|down, read, "
         "wait|seconds. Look first; every action returns fresh numbers, so use the newest. Prefer keyboard shortcuts when you know "
         "them. For websites use WEBAGENT. Risky clicks ask the user by themselves)",
+    "TRIGGER":
+        "<TRIGGER>action</TRIGGER> (WHEN something happens DO something; for times use ROUTINE: add|file|folder|pattern|what to do in plain words e.g. "
+        "add|file|~/Downloads|*.pdf|Summarise the new PDF; add|app_open|name|do; add|app_close|name|do; add|email|words in sender or "
+        "subject|do; add|battery|20|do; add|idle|minutes|do; add|back|minutes away|do; add|usb|do; add|online|do; add|offline|do; "
+        "list; delete|id; pause|id; resume|id)",
     "UNDO":
         "<UNDO>last</UNDO> (reverse everything the previous request changed: files, reminders, triggers, to-dos, notes, calendar, "
         "expenses, brightness; or list, or an id from the list)",
@@ -183,6 +188,7 @@ _HINTS: dict[str, str] = {
     "ROBOTICS": r"drone|robot\w*",
     "PROACTIVE": r"suggest\w*",
     "DESKTOP": r"excel|word|notepad|paint|photoshop|settings|window|app|program|click|type|press|button|menu|shortcut|whatsapp",
+    "TRIGGER": r"when(?:ever)?|if|as soon as|every time|triggers?|automatically",
     "UNDO": r"undo|undone|revert|reverse|restore|put (?:it|that|them) back",
     "ANALYST": r"analy[sz]e my|my (?:spending|data|habits)|insights?",
     "REVIEW": r"review.*code|code.*review|bugs?",
@@ -199,7 +205,7 @@ _HINTS: dict[str, str] = {
     "SENTINEL": r"diagnos\w*|system health|battery|disk|status report",
 }
 _HINT_RE = {tag: re.compile(rf"\b(?:{rx})\b", re.IGNORECASE) for tag, rx in _HINTS.items()}
-_MAX_EXTRA = 10
+_MAX_EXTRA = 11
 
 
 def select_tools(*texts: str) -> list[str]:

@@ -27,7 +27,7 @@ def _spelling_key(text: str) -> str:
 
 # A confused model can write dozens of calls in one reply; the rest wait until it has seen these results
 MAX_CALLS_PER_REPLY = 8
-_ADDS_RECORDS = {"ROUTINE", "TODO", "CALENDAR", "MAIL", "NOTES", "MEMORY", "FINANCE", "HEALTH", "JOB", "UNDO"}
+_ADDS_RECORDS = {"ROUTINE", "TODO", "CALENDAR", "MAIL", "NOTES", "MEMORY", "FINANCE", "HEALTH", "JOB", "TRIGGER", "UNDO"}
 
 
 def _tool_timeout(tag: str) -> int:
@@ -132,12 +132,17 @@ class ToolRegistry:
             "TOOLHELP": tool_help,
             "CALC": calculate,
             "DESKTOP": self._handle_desktop,
+            "TRIGGER": self._handle_trigger,
             "UNDO": self._handle_undo,
         }
 
     async def _handle_desktop(self, data: str) -> str:
         from core.desktop_agent import desktop_agent
         return await desktop_agent.handle_command(data)
+
+    async def _handle_trigger(self, data: str) -> str:
+        from core.triggers import triggers
+        return await triggers.handle_command(data)
 
     async def _handle_undo(self, data: str) -> str:
         from core.undo import undo

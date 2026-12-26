@@ -20,3 +20,4 @@ nul
 backend/data/undo.json
 backend/data/undo/
 backend/data/providers.json
+backend/data/triggers.json

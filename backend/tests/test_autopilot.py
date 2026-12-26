@@ -162,6 +162,49 @@ class ProviderTests(unittest.TestCase):
         self.assertLess(client._cooling("@mistral"), 8)
 
 
+class TriggerTests(Temp):
+    def setUp(self):
+        super().setUp()
+        from core.triggers import Triggers
+        self.t = Triggers(self.dir / "t.json")
+        self.inbox = self.dir / "in"
+        self.inbox.mkdir()
+
+    async def test_new_file_fires_once_when_finished(self):
+        (self.inbox / "old.pdf").write_text("x")
+        self.assertIn("Trigger set", await self.t.handle_command(f"add|file|{self.inbox}|*.pdf|Summarise it"))
+        await self.t.tick()
+        self.assertFalse(self.t._queue)                  # what was there already isn't new
+        (self.inbox / "new.pdf").write_text("half")
+        (self.inbox / "note.txt").write_text("x")
+        (self.inbox / "big.pdf.crdownload").write_text("x")
+        await self.t.tick()
+        (self.inbox / "new.pdf").write_text("the whole file")
+        await self.t.tick()
+        self.assertFalse(self.t._queue)                  # still being written
+        await self.t.tick()
+        await self.t.tick()
+        self.assertEqual([w for _, w in self.t._queue], [f"New file: {self.inbox / 'new.pdf'}"])
+
+    async def test_runaway_is_paused(self):
+        await self.t.handle_command("add|usb|Tell me")
+        item = self.t.items[0]
+        with patch.object(type(self.t), "_tell", new=AsyncMock()):
+            for _ in range(6):
+                self.t._happened(item, "x")
+            await asyncio.sleep(0)
+        self.assertFalse(item["enabled"])
+
+    async def test_edges(self):
+        await self.t.handle_command("add|back|5|Welcome me")
+        item = self.t.items[0]
+        got = [self.t._check(item, {"idle": m}) for m in (0, 3, 0.1, 6, 7, 0.1, 0.1)]
+        self.assertEqual([bool(g) for g in got], [False] * 5 + [True, False])
+        for bad in ("add|nonsense|x", "add|battery|lots|do it", f"add|file|{self.dir / 'nope'}|*|do it", "add|app_open|x"):
+            self.assertTrue(verifier.looks_failed(await self.t.handle_command(bad)) or "Unknown" in await self.t.handle_command(bad), bad)
+        self.assertEqual(len(self.t.items), 1)
+
+
 class DesktopSafetyTests(unittest.TestCase):
     def test_off_limits(self):
         from core.desktop_agent import off_limits
@@ -238,6 +281,13 @@ class ToolRunTests(Temp):
         with patch.object(agent, "_find", return_value=5), patch.object(agent, "_act") as act:
             self.assertIn("look", await agent.handle_command("keys|ctrl+b"))
             act.assert_not_called()
+
+    def test_every_documented_tool_exists(self):
+        from core.tool_catalog import TOOL_DOCS, select_tools
+        from core.tool_registry import tool_registry
+        self.assertFalse(set(TOOL_DOCS) - set(tool_registry.tools))
+        self.assertIn("TRIGGER", select_tools("when a pdf lands in downloads summarise it"))
+        self.assertIn("DESKTOP", select_tools("click the bold button in the excel window"))
 
 
 if __name__ == "__main__":
