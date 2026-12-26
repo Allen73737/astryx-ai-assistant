@@ -89,6 +89,25 @@ DISMISSALS_EN = ("goodbye", "good bye", "thank you", "thanks", "that's all", "th
                  "nevermind", "never mind", "go to sleep", "dismiss", "stop listening")
 DISMISSALS_ML = ("നന്ദി", "മതി", "പോയ്ക്കോ", "ബൈ")
 
+# Said while Astryx is talking or working: just stop
+STOP_RE = re.compile(r"^\W*(?:(?:ok|okay|hey|please|no|astryx|jarvis)[\s,.!]+)*(?:stop|wait|enough|quiet|be quiet|shut up|hold on|pause|cancel|"
+                     r"that'?s enough|never ?mind)\b(?:\W+\w+){0,3}\W*$|^\W*(?:\S+\s+)?(?:നിർത്ത|നിര്‍ത്ത|മതി|നിൽക്ക|മിണ്ടാതിരി)", re.IGNORECASE)
+
+
+def is_echo(heard: str, spoken: list[str]) -> bool:
+    """The microphone picked up Astryx's own voice: most of what was heard is what it is saying."""
+    norm = lambda s: re.sub(r"[^\w\s]", "", s.lower(), flags=re.UNICODE)      # noqa: E731
+    said, words = norm(" ".join(spoken)), norm(heard).split()
+    if not words or not said:
+        return False
+    said_words = set(said.split())
+    if sum(w in said_words for w in words) / len(words) >= 0.5:
+        return True
+    from difflib import SequenceMatcher
+    text = " ".join(words)
+    blocks = SequenceMatcher(None, text, said, autojunk=False).get_matching_blocks()
+    return sum(b.size for b in blocks if b.size >= 4) / len(text) >= 0.6
+
 # English partner voices for Indian-language voices: an ml-IN voice reading English sounds off, and the
 # en-IN voices have a strong regional accent — English is read by a natural native-English voice.
 _FEMALE_INDIC = {"ml-IN-SobhanaNeural", "hi-IN-SwaraNeural", "ta-IN-PallaviNeural", "te-IN-ShrutiNeural",
@@ -233,6 +252,9 @@ class VoiceEngine:
         from config import settings as _settings
         self.silent = not _settings.VOICE_OUTPUT_ENABLED
         self._in_conversation = False    # True during conversation mode
+        self._interrupted = False        # The user spoke over us: drop the rest of this reply
+        self._saying: list[str] = []     # Latest sentences spoken, to recognise our own echo
+        self._barge_busy = False
         self._wake_busy = False          # A wake-word transcription is in flight
         self._commands_in_flight = 0     # Voice commands being transcribed
         self._speak_lock = asyncio.Lock() # Lock to prevent concurrent voice overlap
@@ -458,6 +480,53 @@ class VoiceEngine:
         if self._audio_blocked():
             return  # we started speaking meanwhile (e.g. a previous command answered)
 
+        await self._run_command(command_text, raw_audio, sample_rate)
+
+    # ─── Talking over Astryx ────────────────────────────────────
+    async def interrupt_speech(self) -> None:
+        self._interrupted = True
+        await asyncio.to_thread(_player.interrupt)
+        for _ in range(30):
+            if not self._is_speaking:
+                return
+            await asyncio.sleep(0.1)
+
+    async def handle_barge_in(self, audio_b64: str, sample_rate: int = 16000):
+        """Speech picked up while Astryx was talking or working. Its own echo is ignored; "stop" stops it;
+        anything else said during a conversation interrupts and is answered."""
+        if self._barge_busy:
+            return
+        self._barge_busy = True
+        try:
+            raw_audio = base64.b64decode(audio_b64)
+            speaking = self._is_speaking
+            # Outside a conversation nobody has addressed us yet, so the audio stays away from Google
+            text = await self._transcribe_pcm(raw_audio, sample_rate, malayalam=self._in_conversation)
+        except Exception as e:
+            logger.error("barge_in_error", error=str(e))
+            return
+        finally:
+            self._barge_busy = False
+        if not text or self._is_hallucination(text) or is_echo(text, self._saying if speaking else []):
+            return
+        from core.orchestrator import orchestrator
+        if STOP_RE.search(text):
+            logger.info("barge_in_stop", text=text)
+            await orchestrator.cancel_execution()
+            await self.interrupt_speech()
+            await ws_manager.broadcast_typed("status", {"orb_state": "listening" if self._in_conversation else "standby"})
+            return
+        woke, rest = self._split_wake_word(text)
+        command = rest if woke else text
+        # While it is still working, only "stop" counts: background talk must not cancel the task
+        if not speaking or not (self._in_conversation or woke) or len(command.split()) < 2:
+            return
+        logger.info("barge_in", text=command)
+        await self.interrupt_speech()
+        self._in_conversation = True
+        await self._run_command(command, raw_audio, sample_rate)
+
+    async def _run_command(self, command_text: str, raw_audio: bytes, sample_rate: int) -> None:
         logger.info("command_recognized", text=command_text)
 
         # Presentation slide navigation (next / previous / end)
@@ -867,6 +936,8 @@ class VoiceEngine:
             return
         async with self._speak_lock:
             self._is_speaking = True
+            self._interrupted = False
+            self._saying = []
             self.emotion = emotion if emotion in EMOTION_PROSODY else "neutral"
             self._tagged_reply = False
             await ws_manager.broadcast_typed("emotion", {"emotion": self.emotion})
@@ -881,6 +952,8 @@ class VoiceEngine:
                         sentence = await sentence_queue.get()
                         if sentence is None:
                             break
+                        if self._interrupted:
+                            continue
                         text = self._prepare_sentence(await self._take_emotion(sentence))
                         if not text:
                             continue
@@ -897,8 +970,12 @@ class VoiceEngine:
                     if item is None:
                         break
                     text, synth = item
+                    if self._interrupted:
+                        synth.cancel()
+                        continue
                     path = await synth
-                    if path and await asyncio.to_thread(_player.play, path):
+                    self._saying = [*self._saying[-3:], text]
+                    if path and not self._interrupted and await asyncio.to_thread(_player.play, path):
                         logger.info("tts_playback_complete", text=text[:40])
                         continue
                     if path:
@@ -906,6 +983,8 @@ class VoiceEngine:
                             os.remove(path)
                         except Exception:
                             pass
+                    if self._interrupted:
+                        continue
                     if not re.search(r'[ऀ-෿]', text):
                         await asyncio.to_thread(self._play_sapi, text)
                     else:

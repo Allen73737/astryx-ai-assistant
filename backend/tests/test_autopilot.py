@@ -379,6 +379,18 @@ class CalculatorTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(answered_from_head("what is 18% of 2450", "Shall I include tax?"))
 
 
+class TalkOverTests(unittest.TestCase):
+    def test_echo_and_stop(self):
+        from core.voice_engine import STOP_RE, is_echo
+        said = ["The weather in Kochi is warm today with a high of thirty two degrees."]
+        self.assertTrue(is_echo("weather in Kochi is warm today", said))
+        self.assertFalse(is_echo("open chrome and play some music", said))
+        for t in ("stop", "Astryx, stop talking please", "wait", "മതി", "നിർത്തൂ", "hold on"):
+            self.assertTrue(STOP_RE.search(t), t)
+        for t in ("stop the timer in the kitchen and call my mother", "open chrome"):
+            self.assertFalse(STOP_RE.search(t), t)
+
+
 class ToolRunTests(Temp):
     """The whole path a tool call takes: approval, run, self-check, undo entry."""
 

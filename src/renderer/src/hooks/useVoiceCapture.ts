@@ -44,6 +44,15 @@ const END_SILENCE_MS = { conversation: 750, wake: 600 }
 const MAX_UTTERANCE_MS = { conversation: 15000, wake: 6000 }
 const CONVERSATION_IDLE_MS = 20000
 
+// Talking over Astryx: its own voice reaches the mic too, so you have to be clearly louder than that echo.
+// The backend then checks the words (core/voice_engine.py is_echo) before it stops talking.
+const BARGE_ECHO_RATIO = 2.2
+const BARGE_SETTLE_MS = 700             // learn the echo level first
+const BARGE_START_FRAMES = 5            // ~210 ms of continuous loud speech
+const BARGE_END_SILENCE_MS = 500
+const BARGE_MAX_MS = 6000
+const BARGE_GAP_MS = 1500               // between two attempts
+
 let globalAudioContext: AudioContext | null = null
 
 export function resumeAudioContext(): void {
@@ -159,6 +168,8 @@ export function useVoiceCapture(): void {
   const lastVoiced = useRef(0)
   const speechMs = useRef(0)
 
+  const barge = useRef({ since: 0, echo: 0, run: 0, frames: [] as Float32Array[], active: false, startedAt: 0, voicedAt: 0, sentAt: 0 })
+
   const lastWaveformUpdate = useRef(0)
   const stats = useRef({ since: Date.now(), rms: 0, peak: 0, voicedFrames: 0, utterances: 0, mutedFrames: 0 })
 
@@ -231,6 +242,38 @@ export function useVoiceCapture(): void {
     })
   }, [resetUtterance, sendWsMessage])
 
+  /** Mic frames while Astryx is thinking or talking: only speech that stands out from its own voice is sent on. */
+  const listenOver = useCallback((frame: Float32Array) => {
+    const b = barge.current
+    const now = Date.now()
+    if (!b.since) Object.assign(b, { since: now, echo: 0, run: 0, frames: [], active: false })
+    let mean = 0
+    for (let i = 0; i < frame.length; i++) mean += frame[i]
+    mean /= frame.length
+    let sum = 0
+    for (let i = 0; i < frame.length; i++) sum += (frame[i] - mean) ** 2
+    const rms = Math.sqrt(sum / frame.length)
+    const loud = rms > Math.max(b.echo * BARGE_ECHO_RATIO, noiseFloor.current * NOISE_MULTIPLIER, MIN_SPEECH_RMS * 2)
+    if (!loud || now - b.since < BARGE_SETTLE_MS) {
+      // Follow the echo's peaks quickly and let them fade slowly
+      b.echo = rms > b.echo ? b.echo + (rms - b.echo) * 0.5 : b.echo * 0.98
+    }
+    if (now - b.since < BARGE_SETTLE_MS || now - b.sentAt < BARGE_GAP_MS) return
+
+    b.frames.push(frame)
+    if (!b.active) {
+      if (b.frames.length > PRE_ROLL_FRAMES + BARGE_START_FRAMES) b.frames.shift()
+      b.run = loud ? b.run + 1 : 0
+      if (b.run >= BARGE_START_FRAMES) Object.assign(b, { active: true, startedAt: now, voicedAt: now })
+      return
+    }
+    if (loud) b.voicedAt = now
+    if (now - b.voicedAt < BARGE_END_SILENCE_MS && now - b.startedAt < BARGE_MAX_MS) return
+    const rate = audioContextRef.current?.sampleRate || CAPTURE_SAMPLE_RATE
+    sendWsMessage('barge_in', { audio: floatTo16BitPCMBase64(resampleTo16k(concatFloat32(b.frames), rate)), sampleRate: TARGET_SAMPLE_RATE })
+    Object.assign(b, { active: false, run: 0, frames: [], sentAt: now })
+  }, [sendWsMessage])
+
   const startCapture = useCallback(async () => {
     if (isListening.current) return
     try {
@@ -281,12 +324,15 @@ export function useVoiceCapture(): void {
           return
         }
 
-        // ═══ HARD MUTE while ASTRYX thinks/talks, plus a short echo cooldown ═══
+        // ═══ While ASTRYX thinks/talks (plus a short echo cooldown) normal listening is off; only listenOver hears ═══
         const orbState = useJarvisStore.getState().orbState
         if (ttsActive.current || orbState === 'speaking' || orbState === 'processing' ||
             orbState === 'model_swap' || Date.now() < muteUntil.current) {
           if (inUtterance.current || preRoll.current.length) resetUtterance()
           stats.current.mutedFrames++
+          if (Date.now() >= muteUntil.current && orbState !== 'model_swap') {
+            listenOver(new Float32Array(event.inputBuffer.getChannelData(0)))
+          }
           if (Date.now() - stats.current.since >= STATS_INTERVAL_MS) {
             sendWsMessage('mic_stats', {
               muted: stats.current.mutedFrames,
@@ -296,6 +342,7 @@ export function useVoiceCapture(): void {
           }
           return
         }
+        barge.current.since = 0
 
         const samples = new Float32Array(event.inputBuffer.getChannelData(0))
 
@@ -405,7 +452,7 @@ export function useVoiceCapture(): void {
       console.error('[Voice] Failed to start mic capture:', err)
       sendWsMessage('mic_error', { error: String(err) })
     }
-  }, [sendWsMessage, resetUtterance, updateWaveform, clearIdleTimer, finishUtterance, armIdleTimer])
+  }, [sendWsMessage, resetUtterance, updateWaveform, clearIdleTimer, finishUtterance, armIdleTimer, listenOver])
 
   const stopCapture = useCallback(() => {
     isListening.current = false

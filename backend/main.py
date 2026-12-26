@@ -260,6 +260,10 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
                             voice_engine.handle_audio_chunk(audio_b64, sample_rate)
                         )
 
+                elif msg_type == "barge_in":
+                    if payload.get("audio"):
+                        asyncio.create_task(voice_engine.handle_barge_in(payload["audio"], payload.get("sampleRate", 16000)))
+
                 elif msg_type == "manual_voice_toggle":
                     asyncio.create_task(voice_engine.toggle_manual_voice())
 
