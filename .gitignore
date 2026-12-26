@@ -25,3 +25,25 @@ backend/data/phone.json
 backend/data/providers.json
 backend/data/triggers.json
 backend/data/skills/
+
+# Personal data: diary, calendar, conversations, memory, finance, health, activity
+backend/data/*.db
+backend/data/*.db-*
+backend/data/chroma/
+backend/data/memory.json
+backend/data/personal_profile.json
+backend/data/dictation_history.json
+memory_data/
+*.log
+
+# Files Astryx generates
+backend/data/presentations/
+backend/data/dashboards/
+backend/data/temp_images/
+backend/data/trend_archives/
+backend/data/chart_*.png
+backend/data/test_*.mp3
+
+# Local experiments and editor settings
+scratch/
+.kilo/
