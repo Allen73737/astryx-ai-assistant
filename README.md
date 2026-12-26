@@ -8,6 +8,7 @@
   <img src="https://img.shields.io/badge/REACT_18-Zustand_State-10B981?style=flat-square&logo=react&logoColor=10B981" />
   <img src="https://img.shields.io/badge/FASTAPI_CORE-WebSockets_Bridge-A855F7?style=flat-square&logo=fastapi&logoColor=A855F7" />
   <img src="https://img.shields.io/badge/COGNITIVE_CORES-50_Active_Modules-F59E0B?style=flat-square&logo=cpu&logoColor=F59E0B" />
+  <img src="https://img.shields.io/badge/AUTOPILOT-PC_Control_%2B_Triggers-EF4444?style=flat-square&logoColor=EF4444" />
 </p>
 
 </div>
@@ -43,6 +44,41 @@
     </div>
   </div>
 </div>
+
+---
+
+## 🛰️ AUTOPILOT
+
+Autopilot lets Astryx act on your PC, check its own work and take it back. Everything is managed from the **Autopilot** tab, or just by asking.
+
+| Feature | What it does | Try saying or doing |
+|---|---|---|
+| 🧠 **Several AI providers** | Gemini, Cerebras, OpenRouter, Mistral or a custom OpenAI-compatible service step in when Groq reaches its limit. The model is chosen automatically. | Paste a key under *AI providers* |
+| 🖱️ **PC control** | Works Windows programs through their real buttons and fields, using mouse and keyboard. | "Open Notepad and type my shopping list" |
+| ⚡ **Triggers** | Acts when a file arrives, an app opens or closes, an email comes in, the battery runs low, you step away or return, a USB drive is plugged in, or the internet drops or comes back. | "When a PDF lands in Downloads, summarise it" |
+| 👀 **Watch and learn** | Records a task once, then repeats it on request, with different text if you like. | "Watch me do this, call it weekly report" … "stop watching" |
+| 🛠️ **Builds its own tools** | Writes and tests a small Python tool when none fits. You read and approve the code before it runs. | "Build yourself a tool that works out loan payments" |
+| ↩️ **Undo** | Reverses what the last request changed: files, reminders, to-dos, notes, calendar, expenses and brightness. Kept for 7 days. | "Undo that" |
+| ✅ **Self-check** | Looks at the PC after common actions to see whether they worked, and catches replies that claim something was done when it wasn't. | Automatic |
+| 🧮 **Exact calculator** | Works out sums, percentages and interest instead of letting the AI guess. | "What is 18.5% of 24750?" |
+| 📱 **Phone link** | Chat, send voice messages and approve actions from your own private Telegram bot. | `/screen` `/status` `/undo` `/stop` |
+| 🗣️ **Talk over it** | Speak while Astryx is talking and it stops to listen, ignoring its own echo. | "Stop" |
+| 🔐 **Voice ID** | Once taught, a spoken approval of a risky action only counts in your voice. | *Teach my voice* |
+
+### Setting it up
+
+1. **Another AI provider (optional):** get a key, for example a Gemini key from [Google AI Studio](https://aistudio.google.com/apikey), and paste it into the Autopilot tab. You can also set `JARVIS_GEMINI_API_KEY`, `JARVIS_CEREBRAS_API_KEY`, `JARVIS_OPENROUTER_API_KEY` or `JARVIS_MISTRAL_API_KEY` in `backend/.env`.
+2. **Phone (optional):** in Telegram, send `/newbot` to **@BotFather**, paste the token into the Autopilot tab, then send your new bot the 6-digit code shown there.
+3. **Voice ID (optional):** choose *Teach my voice* and say a few sentences. A 26 MB voice model is downloaded the first time.
+
+### Safety and privacy
+
+- **Risky actions ask first**, such as sending, deleting, installing, paying, or running commands and code.
+- **Emergency stop:** push the mouse into the top-left corner of the screen to stop PC control.
+- **Off limits:** Astryx's own window, Windows security prompts, password managers and banking windows. Text typed into password fields is never recorded.
+- **Undo has limits:** it can't take back messages already sent, things typed into other programs, or the effects of commands and code.
+- **Voice ID is an extra check, not a lock:** a good recording of you could pass. The voice print stays on your PC.
+- **What leaves your PC:** phone messages pass through Telegram, and requests go to whichever AI provider answers. Keys added in the Autopilot tab and the bot token are kept in Windows Credential Manager.
 
 ---
 
