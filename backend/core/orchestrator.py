@@ -11,7 +11,8 @@ import re
 
 import structlog
 
-from core import malayalam
+from core import malayalam, verifier
+from core.calculator import answered_from_head
 from core.context import request_id
 from core.local_llm_client import lm_client
 from core.model_manager import model_manager, SwapState
@@ -122,6 +123,7 @@ def needs_strong_model(text: str) -> bool:
                                              or _ACTION_RE.search(text))
 
 
+_OPEN_RE = re.compile(r"^\W*(?:hey |ok |please |astryx,? |can you |could you )*(?:open|launch|start|mute|unmute|lock|pause|stop)\b", re.IGNORECASE)
 _CLAUSE_END = re.compile(r"[.!?।\n]|[,;:](?=\s|$)")
 
 
@@ -191,6 +193,7 @@ class Orchestrator:
 
         msg_id = str(uuid.uuid4())
         request_id.set(msg_id)
+        tts_task = None
         target_model: str | None = None
 
         # Fast-path: presentation slide commands during slideshow
@@ -488,14 +491,20 @@ class Orchestrator:
             max_iterations = max(2, settings.AGENT_MAX_STEPS + 1)
             iteration = 0
             accumulated_ui_text = ""
-            tts_task = None
             done_calls: set[tuple[str, str]] = set()
+            ran_tool = False
+            nudges = 0
+            earlier_calls: set = set()
+            last_result = ""
+            # Asked to do something: don't say "done" aloud before it's clear a tool really ran
+            wants_action = bool(_ACTION_RE.search(intent) or _OPEN_RE.search(intent) or answered_from_head(intent, "0123456789"))
 
             while iteration < max_iterations:
                 iteration += 1
                 full_response = ""
                 sentence_buffer = ""
                 spoken_any = False
+                held: list[str] | None = [] if wants_action and not ran_tool else None
 
                 # The voice engine picks the TTS voice per sentence from its script
                 sentence_queue = asyncio.Queue()
@@ -505,7 +514,7 @@ class Orchestrator:
                 # Answers built on live sources run cool: a creative temperature is how a model "fills in" a table
                 grounded = live_block.startswith(("\n\nLIVE WEB CONTEXT", "\n\nLIVE SEARCH FAILED"))
                 async for token in lm_client.chat_stream(messages, model=target_model, max_tokens=max_tokens,
-                                                         temperature=0.3 if grounded else 0.7,
+                                                         temperature=0.2 if ran_tool or nudges else 0.3 if grounded else 0.7,
                                                          reasoning_effort=reasoning_effort):
                     full_response += token
                     
@@ -536,7 +545,10 @@ class Orchestrator:
                         if is_sentence_end or first_chunk:
                             clean_sentence = voice_engine.sanitize_text_for_tts(sentence_buffer)
                             if clean_sentence and len(clean_sentence.strip()) > 3:
-                                await sentence_queue.put(clean_sentence.strip())
+                                if held is not None:
+                                    held.append(clean_sentence.strip())
+                                else:
+                                    await sentence_queue.put(clean_sentence.strip())
                                 sentence_buffer = ""
                                 spoken_any = True
 
@@ -544,18 +556,49 @@ class Orchestrator:
                 if sentence_buffer.strip():
                     clean_sentence = voice_engine.sanitize_text_for_tts(sentence_buffer)
                     if clean_sentence and len(clean_sentence.strip()) > 3:
-                        await sentence_queue.put(clean_sentence.strip())
+                        (held.append if held is not None else sentence_queue.put_nowait)(clean_sentence.strip())
+                no_tool = held is not None and iteration < max_iterations and not tool_registry.has_call(full_response)
+                guessed = no_tool and answered_from_head(intent, full_response)
+                empty_claim = guessed or (no_tool and verifier.false_claim(strip_emotion_tags(full_response)))
+                if empty_claim and nudges >= 2:
+                    # It keeps insisting. Say what is true instead.
+                    logger.warning("claim_withdrawn", reply=full_response[:100])
+                    empty_claim = False
+                    if guessed:
+                        full_response += ("\n\n(കണക്ക് ഞാൻ പരിശോധിച്ചിട്ടില്ല.)" if is_malayalam else "\n\n(I haven't checked that figure.)")
+                    else:
+                        full_response = ("ക്ഷമിക്കണം, അത് ചെയ്യാൻ കഴിഞ്ഞില്ല. ഒന്നുകൂടി വേറെ രീതിയിൽ പറയാമോ?" if is_malayalam else
+                                         "Sorry, I haven't managed to do that. Could you ask again in a slightly different way?")
+                    held = [voice_engine.sanitize_text_for_tts(full_response)]
+                for sentence in [] if empty_claim else held or []:
+                    sentence_queue.put_nowait(sentence)
                 await sentence_queue.put(None)
 
                 # Append the AI's response to history
                 messages.append({"role": "assistant", "content": full_response})
 
+                if empty_claim:
+                    nudges += 1
+                    logger.warning("claimed_without_doing", reply=full_response[:100])
+                    messages.append({"role": "user", "content": (
+                        "You worked that figure out yourself, and you are often wrong at arithmetic. Get it from a tool now: "
+                        "<CALC>expression</CALC>, or the tool the user asked for." if guessed else
+                        "You said that was done, but you called no tool, so nothing has happened. Reply with only the tool tag for the first step now. "
+                        "If no tool can do it, tell the user plainly that you haven't done it.")})
+                    continue
+
                 # Process any tools the AI tried to use (none on the answer-only final step)
                 if iteration < max_iterations:
                     final_text, tool_executed = await tool_registry.process_response(full_response, done=done_calls)
                 else:
+                    # Never show a raw tool call as the answer
                     final_text, tool_executed = full_response, False
+                    if tool_registry.has_call(full_response):
+                        final_text = tool_registry.without_calls(strip_emotion_tags(full_response)) or \
+                            (f"Here's the result: {last_result[:600]}" if last_result else
+                             "I couldn't finish that. Try asking again in a slightly different way.")
                 
+                ran_tool = ran_tool or tool_executed
                 if tool_executed:
                     system_result = final_text.replace(full_response, "").strip()
                     # Older observations shrink so a long task still fits the token allowance
@@ -565,18 +608,32 @@ class Orchestrator:
                     limit = settings.AGENT_OBSERVATION_CHARS
                     observation = system_result if len(system_result) <= limit else (
                         system_result[:limit] + f"\n…[{len(system_result) - limit} more characters clipped]")
+                    worked = re.findall(r"\[System Result: (.*?)\](?=\s*(?:\[System |$))", system_result, re.DOTALL)
+                    last_result = tool_registry.without_calls(worked[-1]) if worked else last_result
+                    # The same calls again bring nothing new (keys and scrolling are repeated on purpose)
+                    calls = {c for c in tool_registry.calls_in(full_response) if c[0] not in ("DESKTOP", "WEBAGENT", "BROWSE")}
+                    looping = bool(calls) and calls <= earlier_calls
+                    earlier_calls |= calls
+                    if looping:
+                        iteration = max_iterations - 1
                     last_step = iteration >= max_iterations - 1
                     next_move = (
                         "This is your final step: no more tools. Tell the user the outcome."
                         if last_step else
-                        "If the task needs another step, call the next tool now. If a tool failed, try another "
-                        "approach. Otherwise tell the user the outcome."
+                        "If these results complete the task, answer now without calling anything again. If it needs another "
+                        "step, call the next tool. If a tool failed, try another approach."
                     )
+                    if "[System Error:" in system_result:
+                        next_move += (" Never fill in a missing result yourself: a figure or fact the failed tool should have "
+                                      "given must come from another tool, or you tell the user you couldn't get it.")
                     messages.append({"role": "system", "content": (
                         f"Observation (step {iteration}): {observation}\n\n{next_move} "
+                        "Copy numbers, names, dates and times exactly as they appear in the results; never recalculate or round them. "
                         "Keep it to one or two short sentences. Do not repeat this observation verbatim, "
                         "and never read out file paths, URLs or JSON."
                     )})
+                    if last_step:     # models follow this from the user more reliably than from the system
+                        messages.append({"role": "user", "content": "Tell me the outcome now, in plain words from the results above. No tool tags."})
                     
                     # Append the tool call and observation to the accumulated text for UI
                     accumulated_ui_text += full_response + f"\n\n[System Result: {system_result}]\n\n"
@@ -635,6 +692,8 @@ class Orchestrator:
             raise
         except Exception as e:
             logger.error("orchestrator_error", error=str(e))
+            if tts_task and not tts_task.done():
+                tts_task.cancel()      # left waiting for more text, it would block all later speech
             # Always send done=True on error so frontend doesn't hang
             await ws_manager.broadcast_typed("chat_response", {
                 "id": msg_id,

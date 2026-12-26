@@ -25,6 +25,8 @@ def _spelling_key(text: str) -> str:
     return re.sub(r"[\s\u200b-\u200d]+", " ", text).strip().lower()
 
 
+# A confused model can write dozens of calls in one reply; the rest wait until it has seen these results
+MAX_CALLS_PER_REPLY = 8
 _ADDS_RECORDS = {"ROUTINE", "TODO", "CALENDAR", "MAIL", "NOTES", "MEMORY", "FINANCE", "HEALTH", "JOB", "UNDO"}
 
 
@@ -458,6 +460,7 @@ class ToolRegistry:
 
         # Run calls in the order the model wrote them: a later call may depend on an earlier one
         # (write a file, then open it). Models sometimes write <Routine>…</Routine>: any case is accepted.
+        seen: list[tuple[str, str]] = []
         for match in self._call_pattern().finditer(scan_text):
             tag = match.group(1).upper()
             content = match.group(2).strip()
@@ -465,6 +468,13 @@ class ToolRegistry:
             if content.startswith("```") or "```" in content or "`" in content or "\n#" in content:
                 continue
             executed_any = True
+            if (tag, content) in seen and tag not in ("DESKTOP", "WEBAGENT"):
+                continue      # the same call again; only key presses and scrolling are repeated on purpose
+            if len(seen) >= MAX_CALLS_PER_REPLY:
+                final_text += (f"\n\n[System Error: Only the first {MAX_CALLS_PER_REPLY} tool calls were run. "
+                               "Look at their results before calling more.]")
+                break
+            seen.append((tag, content))
             if done is not None and tag in _ADDS_RECORDS:
                 key = (tag, _spelling_key(content))
                 if key in done:
@@ -474,6 +484,15 @@ class ToolRegistry:
             final_text += await self._run_one(tag, content, quiet=quiet)
 
         return final_text, executed_any
+
+    def calls_in(self, text: str) -> tuple[tuple[str, str], ...]:
+        return tuple((m.group(1).upper(), m.group(2).strip()) for m in self._call_pattern().finditer(text))
+
+    def has_call(self, text: str) -> bool:
+        return bool(self.calls_in(text))
+
+    def without_calls(self, text: str) -> str:
+        return self._call_pattern().sub("", text).strip()
 
     def _call_pattern(self) -> re.Pattern:
         if getattr(self, "_pattern_for", None) != len(self.tools):
@@ -492,6 +511,7 @@ class ToolRegistry:
         import uuid
         from api.websockets import ws_manager
         from core.approvals import approvals, policy
+        from core import verifier
         from core.undo import undo
         from core.security import security_manager
         from core import telemetry
@@ -516,13 +536,21 @@ class ToolRegistry:
         await emit({"id": step_id, "tool": tag, "input": content[:160], "status": "running"})
         try:
             security_manager.log_action(tag, content)
-            before = await undo.prepare(tag, content)
+            before, seen = await undo.prepare(tag, content), await verifier.before(tag, content)
             try:
                 result = await asyncio.wait_for(self.tools[tag](content), timeout=_tool_timeout(tag))
             finally:
-                await undo.commit(tag, content, before)
-            status, block = "done", f"\n\n[System Result: {result}]"
-            summary = str(result)
+                changed = await undo.commit(tag, content, before)
+            status, summary = "done", str(result)
+            if verifier.looks_failed(summary):
+                status = "error"
+            else:
+                worked, found = await verifier.check(tag, content, seen, changed)
+                if worked is False:
+                    status, summary = "error", f"{summary} — but checking afterwards: {found}. It did not work."
+                elif found:
+                    summary += f" (Checked: {found}.)"
+            block = f"\n\n[System {'Result' if status == 'done' else 'Error'}: {summary}]"
         except asyncio.TimeoutError:
             status, summary = "error", f"{tag} timed out after {_tool_timeout(tag)} s"
             block = f"\n\n[System Error: {summary}]"

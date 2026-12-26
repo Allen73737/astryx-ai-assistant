@@ -120,7 +120,8 @@ EMOTION_TAG_RE = re.compile(r"\[(" + "|".join(EMOTION_PROSODY) + r")\]\s*", re.I
 
 
 def strip_emotion_tags(text: str) -> str:
-    return EMOTION_TAG_RE.sub("", text or "")
+    # The model sometimes drops all of a tone tag except its closing bracket
+    return re.sub(r"^\s*\]\s*", "", EMOTION_TAG_RE.sub("", text or ""))
 
 
 def _shift(base: str, delta: int, unit: str) -> str:

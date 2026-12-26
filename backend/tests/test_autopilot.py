@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
 
-from core import undo as undo_mod  # noqa: E402
+from core import undo as undo_mod, verifier  # noqa: E402
 from core.context import request_id  # noqa: E402
 
 
@@ -110,6 +110,27 @@ class UndoTests(Temp):
         self.assertEqual(f.read_text(encoding="utf-8"), "bin")
 
 
+class VerifierTests(Temp):
+    def test_false_claims(self):
+        for t in ("I've opened Chrome for you.", "Done! Your reminder is set.", "Reminder set for 6 pm.", "ക്രോം തുറന്നു."):
+            self.assertTrue(verifier.false_claim(t), t)
+        for t in ("Which file do you mean?", "I can't do that without Admin mode.", "Tell me the time and I'll set it."):
+            self.assertFalse(verifier.false_claim(t), t)
+
+    def test_failures_recognised(self):
+        for t in ("Error: Admin mode is required", "Failed to move: x", "Source not found: x", "No trigger matching 'x'."):
+            self.assertTrue(verifier.looks_failed(t), t)
+        for t in ("Success: Added task", "3 errors were found in the log", "| ID | Task |"):
+            self.assertFalse(verifier.looks_failed(t), t)
+
+    async def test_files(self):
+        f = self.dir / "x.txt"
+        self.assertIs((await verifier.check("FILE", f"{f}|hello", None, False))[0], False)
+        f.write_text("hello", encoding="utf-8")
+        self.assertIs((await verifier.check("FILE", f"{f}|hello", None, True))[0], True)
+        self.assertIs((await verifier.check("TODO", "add|milk", None, False))[0], False)
+
+
 class ProviderTests(unittest.TestCase):
     def test_model_choice(self):
         from core.providers import pick_model
@@ -154,6 +175,35 @@ class CalculatorTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(answered_from_head("what is 18% of 2450", "It's 441."))
         self.assertFalse(answered_from_head("remind me at 6 on the 12th", "Set for 18:00."))
         self.assertFalse(answered_from_head("what is 18% of 2450", "Shall I include tax?"))
+
+
+class ToolRunTests(Temp):
+    """The whole path a tool call takes: approval, run, self-check, undo entry."""
+
+    async def test_result_is_checked(self):
+        from core.tool_registry import ToolRegistry
+        reg = ToolRegistry()
+        with patch.dict(reg.tools, {"TODO": AsyncMock(return_value="Success: Added task")}), \
+                patch("core.security.security_manager.log_action"), patch("core.telemetry.record"), \
+                patch.object(undo_mod, "DATA", self.dir), patch.object(undo_mod.undo, "store", self.dir / "u.json"):
+            out = await reg._run_one("TODO", "add|milk", quiet=True)       # says success, but saved nothing
+        self.assertIn("System Error", out)
+        self.assertIn("did not work", out)
+
+    async def test_runaway_reply_is_capped(self):
+        from core.tool_registry import MAX_CALLS_PER_REPLY, ToolRegistry
+        reg, ran = ToolRegistry(), []
+
+        async def run(tag, content, quiet=False):
+            ran.append(content)
+            return "[ok]"
+        reg._run_one = run
+        await reg.process_response("<NEWS>a</NEWS>" * 30 + "<NEWS>b</NEWS>")
+        self.assertEqual(ran, ["a", "b"])
+        ran.clear()
+        text, _ = await reg.process_response("".join(f"<NEWS>{i}</NEWS>" for i in range(30)))
+        self.assertEqual(len(ran), MAX_CALLS_PER_REPLY)
+        self.assertIn("Only the first", text)
 
 
 if __name__ == "__main__":

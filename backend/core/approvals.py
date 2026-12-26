@@ -38,8 +38,8 @@ def policy(tag: str, content: str) -> str | None:
     """A one-line description of why this call needs approval, or None if it can run straight away."""
     parts = [p.strip() for p in content.split("|")]
     action = parts[0].lower() if parts else ""
-    if tag in ("CMD", "PYTHON"):
-        return f"Run {'a shell command' if tag == 'CMD' else 'Python code'} on your computer"
+    if tag in ("CMD", "PYTHON", "SANDBOX"):
+        return f"Run {'a shell command' if tag == 'CMD' else 'Python code' if tag == 'PYTHON' else 'code'} on your computer"
     if tag == "FILE":
         from core.undo import real_path
         path = real_path(parts[0]) if parts and parts[0] else ""
