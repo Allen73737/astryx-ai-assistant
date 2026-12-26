@@ -15,7 +15,7 @@ logger = structlog.get_logger(__name__)
 # Generation / recording tools legitimately run for minutes; everything else should answer quickly.
 _SLOW_TOOLS = {"PPT", "PPT_MERGE", "MEETING", "RESEARCH", "DEBATE", "AGENT", "AGENTFORGE", "NEWSLETTER",
                "IMAGEN", "DASH", "SPEEDTEST", "RECORD", "PROTOCOL", "DELEGATE", "TRENDS", "PREDICT", "IDE",
-               "ANTIGRAVITY", "WEBAGENT", "HOME", "MCP", "DESKTOP"}
+               "ANTIGRAVITY", "WEBAGENT", "HOME", "MCP", "DESKTOP", "LEARN"}
 
 
 def _spelling_key(text: str) -> str:
@@ -132,6 +132,7 @@ class ToolRegistry:
             "TOOLHELP": tool_help,
             "CALC": calculate,
             "DESKTOP": self._handle_desktop,
+            "LEARN": self._handle_learn,
             "TRIGGER": self._handle_trigger,
             "UNDO": self._handle_undo,
         }
@@ -139,6 +140,10 @@ class ToolRegistry:
     async def _handle_desktop(self, data: str) -> str:
         from core.desktop_agent import desktop_agent
         return await desktop_agent.handle_command(data)
+
+    async def _handle_learn(self, data: str) -> str:
+        from core.macros import macros
+        return await macros.handle_command(data)
 
     async def _handle_trigger(self, data: str) -> str:
         from core.triggers import triggers
@@ -520,7 +525,7 @@ class ToolRegistry:
         import time
         import uuid
         from api.websockets import ws_manager
-        from core.approvals import approvals, policy
+        from core.approvals import approvals, detail_for, policy
         from core import verifier
         from core.undo import undo
         from core.security import security_manager
@@ -535,7 +540,7 @@ class ToolRegistry:
         reason = policy(tag, content)
         if reason:
             await emit({"id": step_id, "tool": tag, "input": f"Waiting for approval: {reason}", "status": "running"})
-            if not await approvals.request(tag, content, reason):
+            if not await approvals.request(tag, detail_for(tag, content), reason):
                 security_manager.log_action(tag, content, status="declined")
                 telemetry.record(tag, "declined", 0)
                 await emit({"id": step_id, "tool": tag, "status": "error", "output": "Declined by user", "ms": 0})

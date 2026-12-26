@@ -40,6 +40,8 @@ def policy(tag: str, content: str) -> str | None:
     action = parts[0].lower() if parts else ""
     if tag in ("CMD", "PYTHON", "SANDBOX"):
         return f"Run {'a shell command' if tag == 'CMD' else 'Python code' if tag == 'PYTHON' else 'code'} on your computer"
+    if tag == "LEARN" and action in ("run", "replay", "do"):
+        return f"Repeat the task you showed me: {parts[1] if len(parts) > 1 else ''}"
     if tag == "FILE":
         from core.undo import real_path
         path = real_path(parts[0]) if parts and parts[0] else ""
@@ -64,6 +66,15 @@ def policy(tag: str, content: str) -> str | None:
         return f"{tag.capitalize()} action"
     # HOME: locks/covers/alarms are checked by device type inside core/home_assistant.py
     return None
+
+
+def detail_for(tag: str, content: str) -> str:
+    """What the user reads before deciding."""
+    if tag == "LEARN":
+        from core.macros import macros
+        name = macros.find((content.split("|") + [""])[1])
+        return macros.show(name) if name else content
+    return content
 
 
 class Approvals:

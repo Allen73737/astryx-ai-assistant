@@ -19,5 +19,6 @@ nul
 # Astryx private data (voice print, undo backups, recorded tasks, phone pairing) and downloaded model
 backend/data/undo.json
 backend/data/undo/
+backend/data/macros.json
 backend/data/providers.json
 backend/data/triggers.json

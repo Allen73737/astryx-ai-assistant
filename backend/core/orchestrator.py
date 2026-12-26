@@ -124,6 +124,11 @@ def needs_strong_model(text: str) -> bool:
 
 
 _OPEN_RE = re.compile(r"^\W*(?:hey |ok |please |astryx,? |can you |could you )*(?:open|launch|start|mute|unmute|lock|pause|stop)\b", re.IGNORECASE)
+_WATCH_RE = re.compile(r"^\W*(?:hey |ok |please |astryx,? )*(?:watch (?:me|and learn|how i)|learn (?:this|from me)|i'?ll show you how)\b.*?"
+                       r"(?:(?:call it|name it|as|called)\s+[\"“']?([^\"”'.!]+))?[\"”'.!]*\s*$", re.IGNORECASE)
+_WATCHED_RE = re.compile(r"^\W*(?:ok |okay |astryx,? )*(?:(?:stop|finish|end) (?:watching|recording|learning)|(?:i'?m |that'?s |all )?(?:done|finished)|that'?s it)\b",
+                         re.IGNORECASE)
+
 _CLAUSE_END = re.compile(r"[.!?।\n]|[,;:](?=\s|$)")
 
 
@@ -257,12 +262,17 @@ class Orchestrator:
         from core.mail_client import mail_client, SEND_CONFIRM_RE, SEND_CANCEL_RE
         from core.long_term_memory import long_term_memory
         from core.screen_assist import screen_assist
+        from core.macros import macros
         from core.undo import UNDO_RE, undo
         direct_reply = None
         if UNDO_RE.search(intent):
             direct_reply = await undo.undo_last()
             if is_ml and direct_reply.startswith("Undone") and "Couldn't" not in direct_reply:
                 direct_reply = "ശരി, അത് പഴയപടിയാക്കി."
+        elif macros.recording and _WATCHED_RE.search(intent):
+            direct_reply = await macros.stop()
+        elif not macros.recording and (watch := _WATCH_RE.search(intent)):
+            direct_reply = await macros.start(watch.group(1) or "")
         elif mail_client.pending_draft and SEND_CONFIRM_RE.search(message):
             direct_reply = await mail_client.send_pending()      # only a user message can send mail
         elif mail_client.pending_draft and SEND_CANCEL_RE.search(message):
@@ -427,9 +437,12 @@ class Orchestrator:
                     live_block = await web_intel.live_context(intent, spoken=spoken)
                 except Exception as e:
                     logger.warning("live_context_failed", error=str(e))
+            learned = ("\nTASKS the user taught you — repeat with <LEARN>run|name</LEARN>: " + ", ".join(list(macros.saved)[:30]) + "\n"
+                       if macros.saved else "")
             # Small local models drown in the full prompt (≈100 tools); they get the offline essentials
             base_prompt = LOCAL_SYSTEM_PROMPT if local_mode else (
                 BASE_PROMPT + tools_block(intent, *reversed(self._recent_intents)) + mcp_runner.prompt_block()
+                + learned
                 + CODE_AND_AGENT_STYLE + (FOOTBALL_VIEW if FOOTBALL_RE.search(intent) else ""))
             self._recent_intents.append(intent[:300])
             messages = [

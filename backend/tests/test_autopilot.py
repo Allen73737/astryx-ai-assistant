@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
 
-from core import undo as undo_mod, verifier  # noqa: E402
+from core import macros as macros_mod, undo as undo_mod, verifier  # noqa: E402
 from core.context import request_id  # noqa: E402
 
 
@@ -203,6 +203,35 @@ class TriggerTests(Temp):
         for bad in ("add|nonsense|x", "add|battery|lots|do it", f"add|file|{self.dir / 'nope'}|*|do it", "add|app_open|x"):
             self.assertTrue(verifier.looks_failed(await self.t.handle_command(bad)) or "Unknown" in await self.t.handle_command(bad), bad)
         self.assertEqual(len(self.t.items), 1)
+
+
+class MacroTests(unittest.TestCase):
+    W = {"exe": "notepad.exe", "title": "Untitled - Notepad"}
+
+    def ev(self, do, **k):
+        return {"do": do, "win": self.W, **k}
+
+    def test_merge(self):
+        click = lambda at: self.ev("click", kind="click", at=at, pos=[5, 5], el={"name": "Save", "type": "button", "aid": ""})  # noqa: E731
+        steps = macros_mod.merge([click(1.0), click(1.2), *[self.ev("char", text=c) for c in "helo"], self.ev("keys", keys="backspace"),
+                                  *[self.ev("char", text=c) for c in "lo"], self.ev("keys", keys="ctrl+s"),
+                                  self.ev("secret"), self.ev("secret")])
+        self.assertEqual([macros_mod.step_text(s) for s in steps],
+                         ["Double-click “Save” in Untitled - Notepad", "Type “hello” in Untitled - Notepad",
+                          "Press ctrl+s in Untitled - Notepad", "(You type the password in Untitled - Notepad)"])
+
+    def test_password_is_not_kept(self):
+        m = macros_mod.Macros(Path("does-not-exist.json"))
+
+        class Desk:
+            @staticmethod
+            def focused():
+                return {"password": True}
+
+        class Key:
+            char, vk = "s", 83
+        m._key(Key(), "", self.W, Desk)
+        self.assertEqual(m._events, [{"do": "secret", "win": self.W}])
 
 
 class DesktopSafetyTests(unittest.TestCase):
