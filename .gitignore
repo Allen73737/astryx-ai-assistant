@@ -26,12 +26,16 @@ __pycache__/
 backend/.env
 !backend/.env.example
 
-# Memory databases & local vector store
+# Memory databases, vector store, settings & secrets index
 backend/memory_data/
 memory_data/
+backend/knowledge_base/
 *.db
+*.db-wal
+*.db-shm
 *.sqlite
 *.sqlite3
+secret_index.json
 
 # Audio cache & screenshots
 *.mp3
