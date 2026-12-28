@@ -1,16 +1,25 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
 
-// Custom APIs for renderer
 const api = {
   minimize: () => ipcRenderer.send('window-minimize'),
   maximize: () => ipcRenderer.send('window-maximize'),
   close: () => ipcRenderer.send('window-close'),
+  quit: () => ipcRenderer.send('app-quit'),
+  toggleAlwaysOnTop: () => ipcRenderer.invoke('window-toggle-pin'),
+  isAlwaysOnTop: () => ipcRenderer.invoke('window-is-pinned'),
+  openExternal: (url: string) => ipcRenderer.send('open-external', url),
+  openScreenshots: () => ipcRenderer.send('open-screenshots'),
+  openKnowledgeBase: () => ipcRenderer.send('open-knowledge-base'),
+  restartBackend: () => ipcRenderer.send('restart-backend'),
+  copyText: (text: string) => ipcRenderer.send('copy-text', text),
+  onHotkeyAction: (callback: (action: string) => void) => {
+    const handler = (_: Electron.IpcRendererEvent, action: string): void => callback(action)
+    ipcRenderer.on('hotkey-action', handler)
+    return () => ipcRenderer.removeListener('hotkey-action', handler)
+  }
 }
 
-// Use `contextBridge` APIs to expose Electron APIs to
-// renderer only if context isolation is enabled, otherwise
-// just add to the DOM global.
 if (process.contextIsolated) {
   try {
     contextBridge.exposeInMainWorld('electron', electronAPI)
