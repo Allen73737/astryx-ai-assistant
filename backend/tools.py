@@ -529,7 +529,7 @@ class ToolRegistry:
 
     def execute_tool_rich(self, name: str, args: dict[str, Any] | None = None) -> dict[str, Any]:
         """Execute a tool and return structured dict: {text, images, duration_ms, status}."""
-        args = args or {}
+        args = {k: v for k, v in (args or {}).items() if v is not None}
         if name not in self.tools:
             return {"text": f"Error: Tool '{name}' not found.", "images": [], "duration_ms": 0, "status": "error"}
 
