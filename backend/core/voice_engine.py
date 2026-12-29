@@ -43,6 +43,7 @@ import structlog
 
 from api.websockets import ws_manager
 from config import settings
+from core.owner import owner
 from core.sound_effects import sound_effects
 from core.dictation_engine import dictation_engine
 
@@ -51,6 +52,8 @@ logger = structlog.get_logger(__name__)
 # ── Constants ──
 COOLDOWN_SECONDS = 0.4          # Seconds after TTS ends before accepting audio
 ACTIVATION_COOLDOWN = 3.0       # Min seconds between activations to prevent loops
+OWNER_RECENT_S = 60        # words too short to judge count as the owner's this long after they were recognised
+REFUSE_EVERY_S = 20        # don't answer every sentence of a stranger's conversation
 NAME_ONLY_S = 2.3          # a segment this short (0.9 s of it silence) holds no more than "Hey Astryx"
 VAD_SENSITIVITY_DEFAULT = 3     # Default VAD threshold (1=most sensitive, 10=most strict)
 MAX_PARALLEL_SYNTH = 3          # Sentences synthesized ahead of playback
@@ -261,6 +264,8 @@ class VoiceEngine:
         self._barge_busy = False
         self._wake_busy = False          # A wake-word transcription is in flight
         self._short_clips: dict[tuple, bytes] = {}      # spoken audio of short phrases
+        self._owner_at = self._refused_at = -1e9        # time.monotonic() of the last time each happened
+        self._call_audio: tuple[float, bytes, int] | None = None     # "Hey Astryx" just heard: helps to recognise a short command
         self._name_spotter = None        # core/wake_word.py; False = not available, every segment goes to the cloud
         self._commands_in_flight = 0     # Voice commands being transcribed
         self._speak_lock = asyncio.Lock() # Lock to prevent concurrent voice overlap
@@ -408,6 +413,36 @@ class VoiceEngine:
                 self._name_spotter = False
         return self._name_spotter.in_clip(raw_pcm, sample_rate, anywhere=True) if self._name_spotter else None
 
+    async def _from_owner(self, raw_pcm: bytes, sample_rate: int) -> str:
+        """"owner" may give commands; "stranger", "unclear" and "short" may not. Always "owner" until Voice ID is taught, or when it's switched off."""
+        from core.voice_id import voice_id
+        if not (voice_id.enrolled and owner.only_me):
+            return "owner"
+        verdict = await voice_id.check(raw_pcm, sample_rate)
+        call, self._call_audio = self._call_audio, None
+        if verdict in ("unclear", "short") and call and call[2] == sample_rate and time.monotonic() - call[0] < 30:
+            verdict = await voice_id.check(call[1] + raw_pcm, sample_rate)
+        if verdict == "owner":
+            self._owner_at = time.monotonic()
+        elif verdict == "short" and time.monotonic() - self._owner_at < OWNER_RECENT_S:
+            return "owner"
+        return verdict
+
+    async def _refuse(self, verdict: str, text: str) -> None:
+        logger.info("voice_refused", verdict=verdict)
+        if verdict == "stranger":
+            if time.monotonic() - self._refused_at < REFUSE_EVERY_S:
+                return
+            self._refused_at = time.monotonic()
+        who = "my owner" if owner.call == "sir" else owner.call
+        if _MALAYALAM.search(text):
+            line = (f"നിങ്ങൾ എന്റെ യജമാനനല്ല. {'എന്റെ ഉടമ' if owner.call == 'sir' else who} പറഞ്ഞാൽ മാത്രമേ ഞാൻ അനുസരിക്കൂ." if verdict == "stranger"
+                    else "ശബ്ദം വ്യക്തമായില്ല. ഒരു മുഴുവൻ വാചകമായി ഒന്നുകൂടി പറയാമോ?")
+        else:
+            line = (f"You are not my master. You can't command me. I only listen to {who}." if verdict == "stranger"
+                    else f"I can't tell if that's {who}. Please say it again as a full sentence.")
+        await self.speak(line)
+
     # ─── Handle audio from browser in wake-word mode ────────────
     async def handle_audio_chunk(self, audio_b64: str, sample_rate: int = 16000):
         """A speech segment captured while idle: look for the wake word (and an inline command)."""
@@ -430,6 +465,7 @@ class VoiceEngine:
             seconds = len(raw_audio) / 2 / sample_rate
             if called and seconds < NAME_ONLY_S and self._can_activate():
                 logger.info("name_heard_locally", seconds=round(seconds, 2))
+                self._call_audio = (time.monotonic(), raw_audio, sample_rate)
                 await self._activate()      # just the name: no need to wait for the cloud
                 return
             text = await self._transcribe_pcm(raw_audio, sample_rate, malayalam=False)
@@ -446,6 +482,8 @@ class VoiceEngine:
         # Presentation slide commands (work during slideshow without full wake word)
         from core.presentation_controller import presentation_controller
         if presentation_controller.voice_control_enabled or presentation_controller.is_slideshow_active():
+            if await self._from_owner(raw_audio, sample_rate) == "stranger":
+                return          # no speech here: it would interrupt the talk
             handled, slide_msg = presentation_controller.try_handle_command(text)
             if handled:
                 logger.info("presentation_voice_command", text=text, result=slide_msg)
@@ -471,12 +509,18 @@ class VoiceEngine:
                 rest = better_rest
 
         if len(rest.split()) >= 2 or (_MALAYALAM.search(rest) and len(rest) >= 6):
+            verdict = await self._from_owner(raw_audio, sample_rate)
+            if verdict != "owner":
+                self._last_activation_at = time.monotonic()
+                await self._refuse(verdict, rest)
+                return
             # "Astryx, what's the weather" — skip the greeting and answer straight away
             await self._activate(silent=True)
             await ws_manager.broadcast_typed("voice_transcription", {"text": rest})
             from core.orchestrator import orchestrator
             await orchestrator.handle_message(rest, spoken=True)
         else:
+            self._call_audio = (time.monotonic(), raw_audio, sample_rate)
             await self._activate()
 
     # ─── Handle voice command from browser ──────────────────────
@@ -564,6 +608,8 @@ class VoiceEngine:
         # While it is still working, only "stop" counts: background talk must not cancel the task
         if not speaking or not (self._in_conversation or woke) or len(command.split()) < 2:
             return
+        if await self._from_owner(raw_audio, sample_rate) == "stranger":
+            return      # someone else talking doesn't cut the answer short
         logger.info("barge_in", text=command)
         await self.interrupt_speech()
         self._in_conversation = True
@@ -573,16 +619,24 @@ class VoiceEngine:
         logger.info("command_recognized", text=command_text)
 
         # A spoken "yes" to something risky must be in the owner's voice (once it has been taught)
-        from core.approvals import approvals, YES_RE
+        from core.approvals import approvals, NO_RE, YES_RE
         from core.mail_client import mail_client
         from core.voice_id import voice_id
-        owner = True
+        is_owner = True
         if voice_id.enrolled and (approvals.pending or mail_client.pending_draft):
-            owner = await voice_id.matches(raw_audio, sample_rate)
-            if not owner and approvals.pending and YES_RE.search(command_text):
+            is_owner = await voice_id.matches(raw_audio, sample_rate)
+            if not is_owner and approvals.pending and YES_RE.search(command_text):
                 await ws_manager.broadcast_typed("voice_transcription", {"text": command_text})
                 await self.speak("I couldn't confirm that was your voice. Say a full sentence, like: yes Astryx, go ahead and do it. "
                                  "Or use the button on screen.")
+                return
+
+        # Nobody else gives orders. Anyone may still turn down a risky action.
+        if not (approvals.pending and NO_RE.search(command_text) and len(command_text.split()) <= 4):
+            verdict = await self._from_owner(raw_audio, sample_rate)
+            if verdict != "owner":
+                await ws_manager.broadcast_typed("voice_transcription", {"text": command_text})
+                await self._refuse(verdict, command_text)
                 return
 
         # Presentation slide navigation (next / previous / end)
@@ -598,7 +652,7 @@ class VoiceEngine:
         if len(plain.split()) <= 4 and any(d in plain for d in DISMISSALS_EN + DISMISSALS_ML):
             self._in_conversation = False
             await self.speak("ശരി, ആവശ്യമുള്ളപ്പോൾ വിളിക്കൂ." if self.prefers_malayalam
-                             else "Of course, sir. I'll be here if you need me.")
+                             else f"Of course, {owner.call}. I'll be here if you need me.")
             await ws_manager.broadcast_typed("conversation_ended", {})
             self._consolidate_memory()
             await ws_manager.broadcast_typed("status", {"orb_state": "standby"})
@@ -612,7 +666,7 @@ class VoiceEngine:
 
         await ws_manager.broadcast_typed("voice_transcription", {"text": command_text})
         from core.orchestrator import orchestrator
-        await orchestrator.handle_message(command_text, spoken=True, can_approve=owner)
+        await orchestrator.handle_message(command_text, spoken=True, can_approve=is_owner)
 
     # ─── Handle conversation silence from browser ───────────────
     async def handle_silence_timeout(self):
@@ -627,7 +681,7 @@ class VoiceEngine:
         self._in_conversation = False
         await ws_manager.broadcast_typed("conversation_ended", {})
         self._consolidate_memory()
-        await self.speak("ശരി, ഞാൻ ഇവിടെയുണ്ട്." if self.prefers_malayalam else "Standing by, sir.")
+        await self.speak("ശരി, ഞാൻ ഇവിടെയുണ്ട്." if self.prefers_malayalam else f"Standing by, {owner.call}.")
         await ws_manager.broadcast_typed("status", {"orb_state": "standby"})
         logger.info("conversation_mode_ended")
 
@@ -648,7 +702,7 @@ class VoiceEngine:
         if not silent:
             from core.personal_curator import personal_curator
             greeting = personal_curator.activation_greeting(self.prefers_malayalam)
-            await self.speak(greeting or ("പറയൂ, ഞാൻ കേൾക്കുന്നുണ്ട്." if self.prefers_malayalam else "Yes, sir?"),
+            await self.speak(greeting or ("പറയൂ, ഞാൻ കേൾക്കുന്നുണ്ട്." if self.prefers_malayalam else f"Yes, {owner.call}?"),
                              emotion="warm")
         else:
             await ws_manager.broadcast_typed("conversation_started", {})

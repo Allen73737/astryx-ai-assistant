@@ -1,6 +1,7 @@
-"""Voice ID — only the owner's voice can approve risky actions out loud.
+"""Voice ID — only the owner's voice can give commands and approve risky actions out loud.
 
-Taught from a few spoken sentences (Autopilot panel). After that, a spoken "yes" to an approval counts only if the
+Taught from a few spoken sentences (Personal or Autopilot panel). After that, commands from other voices are refused
+(voice_engine._from_owner; can be switched off), and a spoken "yes" to an approval counts only if the
 voice matches; anyone can still say "no", and the buttons on screen always work. An extra check, not a lock: a good
 recording of the owner could pass.
 
@@ -27,10 +28,15 @@ MODEL_URL = ("https://huggingface.co/Wespeaker/wespeaker-voxceleb-resnet34-LM/re
 MODEL_SHA = "7bb2f06e9df17cdf1ef14ee8a15ab08ed28e8d0ef5054ee135741560df2ec068"
 SAMPLES_NEEDED = 4
 MIN_TEACH_S = 1.8
-MIN_CHECK_S = 1.2      # of actual speech; shorter than this says too little about who is speaking
+MIN_CHECK_S = 1.2      # of actual speech, to approve something risky
+MIN_COMMAND_S = 0.6    # for an everyday command; shorter than this says too little about who is speaking
 # Measured on six synthetic voices through a simulated quiet, noisy microphone. "Yes Astryx, go ahead and do it":
 # same speaker 0.68 and up, other speakers 0.47 at most. A bare "yes" can't be told apart (0.24 against 0.36).
 THRESHOLD = 0.55
+# Everyday commands ("Play some music") on 12 synthetic voices: the owner scored 0.44 at worst, others 0.15 typically and
+# 0.42 or more in about 1% of tries (never 0.55). Two pairs of near-identical voices did pass for each other.
+# Between the two limits it could be either, so it isn't treated as a stranger.
+STRANGER = 0.42
 
 
 def _mel_bank(n_mels: int = 80, n_fft: int = 512, rate: int = 16000, low: float = 20.0) -> np.ndarray:
@@ -145,23 +151,27 @@ class VoiceID:
         self._print = mean / np.linalg.norm(mean)
         self.store.write_text(json.dumps({"print": [round(float(v), 6) for v in self._print]}), encoding="utf-8")
         self.enrolling, self._samples = False, []
-        return "I know your voice now. Only you can approve risky actions by voice."
+        return "I know your voice now. From now on I only take spoken commands from you."
 
     async def matches(self, raw: bytes, rate: int) -> bool:
         """True when it's the owner, or nobody has been taught. Unsure or broken counts as no."""
+        return await self.check(raw, rate, MIN_CHECK_S) == "owner"
+
+    async def check(self, raw: bytes, rate: int, min_s: float = MIN_COMMAND_S) -> str:
+        """"owner" (also when nobody has been taught), "stranger", "unclear", or "short": too little speech to judge."""
         if not self.enrolled:
-            return True
+            return "owner"
         try:
             await self._model()
             voice = self._voice(raw, rate)
-            if len(voice) < MIN_CHECK_S * 16000:
-                return False
+            if len(voice) < min_s * 16000:
+                return "short"
             score = float(self._print @ await asyncio.to_thread(self._embed, voice))
             logger.info("voice_id_checked", score=round(score, 3))
-            return score >= THRESHOLD
+            return "owner" if score >= THRESHOLD else "stranger" if score < STRANGER else "unclear"
         except Exception as e:
             logger.error("voice_id_failed", error=str(e)[:150])
-            return False
+            return "unclear"
 
     def forget(self) -> str:
         self._print, self.enrolling, self._samples = None, False, []

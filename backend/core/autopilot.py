@@ -76,6 +76,7 @@ async def handle(action: str, p: dict) -> str:
         voice_id.enrolling = False
         voice_engine._in_conversation = False
         await ws_manager.broadcast_typed("conversation_ended", {})
+        await ws_manager.broadcast_typed("voice_id_status", voice_id.status())
         return "Cancelled."
     if action == "voice_forget":
         return voice_id.forget()
