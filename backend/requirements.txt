@@ -18,6 +18,7 @@ aiosqlite>=0.21.0
 # Voice
 SpeechRecognition>=3.10.0
 PyAudio>=0.2.14
+sherpa-onnx>=2.0.4  # hears "Astryx" without the internet
 faster-whisper>=1.0.0
 edge-tts>=7.3.1  # older clients get HTTP 403 from the Edge TTS service
 pygame>=2.5.0

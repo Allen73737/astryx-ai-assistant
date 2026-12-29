@@ -51,6 +51,7 @@ logger = structlog.get_logger(__name__)
 # ── Constants ──
 COOLDOWN_SECONDS = 0.4          # Seconds after TTS ends before accepting audio
 ACTIVATION_COOLDOWN = 3.0       # Min seconds between activations to prevent loops
+NAME_ONLY_S = 2.3          # a segment this short (0.9 s of it silence) holds no more than "Hey Astryx"
 VAD_SENSITIVITY_DEFAULT = 3     # Default VAD threshold (1=most sensitive, 10=most strict)
 MAX_PARALLEL_SYNTH = 3          # Sentences synthesized ahead of playback
 
@@ -260,6 +261,7 @@ class VoiceEngine:
         self._barge_busy = False
         self._wake_busy = False          # A wake-word transcription is in flight
         self._short_clips: dict[tuple, bytes] = {}      # spoken audio of short phrases
+        self._name_spotter = None        # core/wake_word.py; False = not available, every segment goes to the cloud
         self._commands_in_flight = 0     # Voice commands being transcribed
         self._speak_lock = asyncio.Lock() # Lock to prevent concurrent voice overlap
         self._synth_sem = asyncio.Semaphore(MAX_PARALLEL_SYNTH)
@@ -395,6 +397,17 @@ class VoiceEngine:
                 return True, text[m.end():].strip(" ,.!?")
         return False, ""
 
+    def _name_in(self, raw_pcm: bytes, sample_rate: int) -> bool | None:
+        """Is "Astryx" in this segment? Decided on this computer; None when the spotter can't run."""
+        if self._name_spotter is None:
+            try:
+                from core.wake_word import LOOSE, WakeWord
+                self._name_spotter = WakeWord(LOOSE)      # the transcript has the last word, so be generous here
+            except Exception as e:
+                logger.warning("name_spotter_unavailable", error=str(e)[:160])
+                self._name_spotter = False
+        return self._name_spotter.in_clip(raw_pcm, sample_rate, anywhere=True) if self._name_spotter else None
+
     # ─── Handle audio from browser in wake-word mode ────────────
     async def handle_audio_chunk(self, audio_b64: str, sample_rate: int = 16000):
         """A speech segment captured while idle: look for the wake word (and an inline command)."""
@@ -407,6 +420,17 @@ class VoiceEngine:
             energy = self._compute_audio_energy(raw_audio)
             if energy < self.vad_threshold:
                 logger.debug("audio_chunk_too_quiet", energy=f"{energy:.1f}", threshold=self.vad_threshold)
+                return
+            from core.presentation_controller import presentation_controller
+            called = False
+            if not (presentation_controller.voice_control_enabled or presentation_controller.is_slideshow_active()):
+                called = await asyncio.to_thread(self._name_in, raw_audio, sample_rate)
+                if called is False:
+                    return          # not for us: the room's conversation never leaves this computer
+            seconds = len(raw_audio) / 2 / sample_rate
+            if called and seconds < NAME_ONLY_S and self._can_activate():
+                logger.info("name_heard_locally", seconds=round(seconds, 2))
+                await self._activate()      # just the name: no need to wait for the cloud
                 return
             text = await self._transcribe_pcm(raw_audio, sample_rate, malayalam=False)
         except Exception as e:
