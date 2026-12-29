@@ -65,6 +65,15 @@ Autopilot lets Astryx act on your PC, check its own work and take it back. Every
 | 🗣️ **Talk over it** | Speak while Astryx is talking and it stops to listen, ignoring its own echo. | "Stop" |
 | 🔐 **Voice ID** | Once taught, a spoken approval of a risky action only counts in your voice. | *Teach my voice* |
 
+### Calling Astryx
+
+Say **"Hey Astryx"** or **clap twice**, even when Astryx is closed.
+
+- Turn on **Always listen** in the tray menu. A small listener (`backend/ears.py`) then starts with Windows and opens Astryx in the background.
+- The name and the claps are recognised on your PC. No sound is stored, and room talk isn't sent online unless Astryx hears its name. The exceptions are presentation voice control, and a PC where the speech model couldn't be installed. The first start downloads a 17 MB speech model.
+- **✕** hides Astryx, so it comes back quickly. **Quit** in the tray menu closes it fully; you can still call it, but starting again takes longer.
+- It can't hear you while the PC is asleep, shut down or signed out.
+
 ### Setting it up
 
 1. **Another AI provider (optional):** get a key, for example a Gemini key from [Google AI Studio](https://aistudio.google.com/apikey), and paste it into the Autopilot tab. You can also set `JARVIS_GEMINI_API_KEY`, `JARVIS_CEREBRAS_API_KEY`, `JARVIS_OPENROUTER_API_KEY` or `JARVIS_MISTRAL_API_KEY` in `backend/.env`.
