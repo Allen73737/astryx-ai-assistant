@@ -476,7 +476,7 @@ class ToolRegistry:
         Returns: (Processed output string, Whether a tool was executed)
         """
         executed_any = False
-        final_text = text
+        final_text = text = self.normalize_calls(text)
 
         # Only real tool calls count: ignore tags the model merely mentions while reasoning
         # (<think> blocks, incl. an unclosed trailing one) or shows as examples in code fences.
@@ -509,6 +509,12 @@ class ToolRegistry:
             final_text += await self._run_one(tag, content, quiet=quiet)
 
         return final_text, executed_any
+
+    def normalize_calls(self, text: str) -> str:
+        """Some models write [search]…[/search]; make it the <SEARCH>…</SEARCH> it was meant to be."""
+        names = "|".join(sorted(map(re.escape, self.tools), key=len, reverse=True))
+        return re.sub(rf"\[({names})\](.*?)\[/\1\]", lambda m: f"<{m[1].upper()}>{m[2]}</{m[1].upper()}>", text,
+                      flags=re.DOTALL | re.IGNORECASE)
 
     def calls_in(self, text: str) -> tuple[tuple[str, str], ...]:
         return tuple((m.group(1).upper(), m.group(2).strip()) for m in self._call_pattern().finditer(text))

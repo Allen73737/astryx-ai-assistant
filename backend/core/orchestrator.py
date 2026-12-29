@@ -504,7 +504,7 @@ class Orchestrator:
             # One step answers; each extra step is a tool round. The last step is reserved for the answer.
             max_iterations = max(2, settings.AGENT_MAX_STEPS + 1)
             iteration = 0
-            accumulated_ui_text = ""
+            accumulated_ui_text = tool_results = ""
             done_calls: set[tuple[str, str]] = set()
             ran_tool = False
             nudges = 0
@@ -571,6 +571,7 @@ class Orchestrator:
                     clean_sentence = voice_engine.sanitize_text_for_tts(sentence_buffer)
                     if clean_sentence and len(clean_sentence.strip()) > 3:
                         (held.append if held is not None else sentence_queue.put_nowait)(clean_sentence.strip())
+                full_response = tool_registry.normalize_calls(full_response)
                 no_tool = held is not None and iteration < max_iterations and not tool_registry.has_call(full_response)
                 guessed = no_tool and answered_from_head(intent, full_response)
                 empty_claim = guessed or (no_tool and verifier.false_claim(strip_emotion_tags(full_response)))
@@ -650,7 +651,8 @@ class Orchestrator:
                         messages.append({"role": "user", "content": "Tell me the outcome now, in plain words from the results above. No tool tags."})
                     
                     # Append the tool call and observation to the accumulated text for UI
-                    accumulated_ui_text += full_response + f"\n\n[System Result: {system_result}]\n\n"
+                    tool_results += f"{system_result}\n\n"
+                    accumulated_ui_text += f"{full_response}\n\n{system_result}\n\n"      # already "[System Result: …]"
                     
                     await ws_manager.broadcast_typed("chat_response", {
                         "id": msg_id,
@@ -661,9 +663,11 @@ class Orchestrator:
                     continue
                 
                 # ── DONE — send final response ──
-                accumulated_ui_text = strip_emotion_tags(accumulated_ui_text + final_text)
-                self._remember(message, accumulated_ui_text)
-                long_term_memory.observe_turn(message, accumulated_ui_text)
+                # The answer once: what it said on the way there ("Let me check…") would read as saying it twice
+                answer = strip_emotion_tags(final_text)
+                self._remember(message, answer)
+                long_term_memory.observe_turn(message, answer)
+                accumulated_ui_text = tool_results + answer
                 await ws_manager.broadcast_typed("chat_response", {
                     "id": msg_id,
                     "content": accumulated_ui_text,
