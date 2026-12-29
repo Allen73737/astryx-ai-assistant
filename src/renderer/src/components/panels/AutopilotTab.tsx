@@ -252,7 +252,7 @@ export function AutopilotTab(): React.JSX.Element {
         )}
       </Section>
 
-      <Section title="Voice ID" hint="Once taught, a spoken “yes” to a risky action only counts in your voice. An extra check, not a lock: a recording could fool it.">
+      <Section title="Voice ID" hint="Once taught, only your voice can give spoken commands or say “yes” to a risky action. An extra check, not a lock: a recording could fool it.">
         <div className="flex items-center gap-3 text-[13px]">
           <span className={`h-2 w-2 rounded-full ${voice?.enrolled ? 'bg-emerald-400' : 'bg-white/20'}`} />
           <span className="flex-1">{voice?.enrolling ? `Listening: ${voice.have} of ${voice.need} sentences` : voice?.enrolled ? 'Knows your voice' : 'Not set up'}</span>

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useJarvisStore } from '@/stores/jarvis.store'
+import { OwnerSection } from './OwnerSection'
 
 interface Fact {
   id: number
@@ -103,6 +104,8 @@ export function PersonalTab(): React.JSX.Element {
           </div>
         </section>
       )}
+
+      <OwnerSection />
 
       <Section title="Long-term memory" hint="What Astryx has learned about you. It learns as you talk; say “remember that…” or “forget…”, or edit here.">
         <form
