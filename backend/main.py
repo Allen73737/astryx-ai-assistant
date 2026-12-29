@@ -28,7 +28,7 @@ finally:
     else:
         sys.modules["rich"] = _rich_mod
 import psutil
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 
 from config import settings
@@ -161,6 +161,15 @@ async def health_check() -> dict:
         "memory": memory_core.get_status(),
         "model": model_manager.get_status(),
     }
+
+
+@app.post("/wake")
+async def wake(request: Request):
+    """Two claps heard by ears.py. This computer only, and not from a web page (browsers send an Origin)."""
+    if (request.client.host if request.client else "") not in ("127.0.0.1", "::1") or request.headers.get("origin"):
+        return Response(status_code=403)
+    asyncio.create_task(voice_engine.handle_clap())
+    return {"ok": True}
 
 
 @app.get("/api/models")
