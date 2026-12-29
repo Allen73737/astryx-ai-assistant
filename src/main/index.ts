@@ -1,8 +1,8 @@
-import { app, shell, BrowserWindow, ipcMain, Tray, Menu, screen, globalShortcut, nativeImage, session, desktopCapturer } from 'electron'
+import { app, shell, BrowserWindow, ipcMain, Tray, Menu, Notification, screen, globalShortcut, nativeImage, session, desktopCapturer } from 'electron'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import { spawn, ChildProcess } from 'child_process'
-import { existsSync, writeFileSync } from 'fs'
+import { existsSync, unlinkSync, writeFileSync } from 'fs'
 
 /** Active window references */
 let mainWindow: BrowserWindow | null = null
@@ -132,6 +132,19 @@ function showAndFocusMainWindow(): void {
   }
 }
 
+let toldAboutTray = false
+
+function hideToTray(): void {
+  mainWindow?.hide()
+  if (toldAboutTray) return
+  toldAboutTray = true
+  new Notification({
+    title: 'Astryx is still listening',
+    body: 'Say “Hey Astryx” or clap twice to bring it back. To close it fully, right-click its tray icon.',
+    silent: true
+  }).show()
+}
+
 function createGhostWindow(): BrowserWindow {
   const primaryDisplay = screen.getPrimaryDisplay()
   const { width, height } = primaryDisplay.workAreaSize
@@ -172,6 +185,14 @@ function createGhostWindow(): BrowserWindow {
   } else {
     window.loadFile(join(__dirname, '../renderer/index.html'))
   }
+
+  // Closing the window (✕, Alt+F4) only hides it, so Astryx can still be called. The tray menu quits.
+  window.on('close', (event) => {
+    if ((app as any).isQuitting) return
+    event.preventDefault()
+    hideToTray()
+  })
+  window.on('query-session-end', () => { (app as any).isQuitting = true })   // never hold up a Windows shutdown
 
   window.on('closed', () => {
     if (mainWindow === window) {
@@ -224,11 +245,11 @@ function createTray(): void {
 
   const contextMenu = Menu.buildFromTemplate([
     {
-      label: 'Start with Windows',
+      label: 'Always listen (starts with Windows)',
       type: 'checkbox',
-      checked: app.getLoginItemSettings({ path: process.execPath, args: loginArgs() }).openAtLogin,
+      checked: existsSync(STARTUP_LNK),
       click: (item): void => {
-        app.setLoginItemSettings({ openAtLogin: item.checked, path: process.execPath, args: loginArgs() })
+        setAlwaysListen(item.checked)
       }
     },
     { type: 'separator' },
@@ -306,11 +327,7 @@ function registerIpcHandlers(): void {
       mainWindow?.maximize()
     }
   })
-  ipcMain.on('window:close', () => {
-    (app as any).isQuitting = true
-    stopBackend()
-    app.quit()
-  })
+  ipcMain.on('window:close', hideToTray)
   ipcMain.on('window:show', () => {
     if (mainWindow?.isMinimized()) {
       mainWindow.restore()
@@ -355,9 +372,30 @@ const DICTATE_HOTKEY = process.env['ASTRYX_DICTATE_HOTKEY'] || 'CommandOrControl
 /* Screen-aware help: capture what's on screen and ask Astryx about it */
 const SCREEN_HOTKEY = process.env['ASTRYX_SCREEN_HOTKEY'] || 'CommandOrControl+Alt+S'
 
-/** Arguments that relaunch this exact app (electron.exe <app dir>) — used by the login item. */
-function loginArgs(): string[] {
-  return app.isPackaged ? ['--hidden'] : [app.getAppPath(), '--hidden']
+/** This shortcut starts backend/ears.py with Windows; ears.py stops by itself when the shortcut is gone. */
+const STARTUP_LNK = join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Startup', 'Jarvis_Background.lnk')
+
+function startEars(): void {
+  const python = join(__dirname, '../../backend/.venv/Scripts/pythonw.exe')
+  if (!existsSync(python)) return
+  // A second copy ends at once, so this is safe to call on every start
+  spawn(python, [join(__dirname, '../../backend/ears.py'), '--no-app'], { detached: true, stdio: 'ignore', windowsHide: true })
+    .on('error', (err) => console.error('[Ears] failed to start:', err.message))
+    .unref()
+}
+
+function setAlwaysListen(on: boolean): void {
+  if (on) {
+    shell.writeShortcutLink(STARTUP_LNK, {
+      target: join(process.env['SystemRoot'] || 'C:\\Windows', 'System32', 'wscript.exe'),
+      args: `"${join(app.getAppPath(), 'Start_Jarvis_Background.vbs')}"`,
+      cwd: app.getAppPath(),
+      description: 'Astryx: always listening'
+    })
+    startEars()
+  } else if (existsSync(STARTUP_LNK)) {
+    unlinkSync(STARTUP_LNK)
+  }
 }
 
 /**
@@ -563,6 +601,7 @@ app.whenReady().then(() => {
   registerIpcHandlers()
   mainWindow = createGhostWindow()
   createTray()
+  if (existsSync(STARTUP_LNK)) startEars()
   registerGlobalShortcuts()
   ensureLauncherShortcut()
   // Launched by the Ctrl+Alt+A shortcut while closed → greet as soon as the UI is up
