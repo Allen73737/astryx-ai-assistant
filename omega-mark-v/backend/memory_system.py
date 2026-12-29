@@ -25,7 +25,6 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-import chromadb
 import networkx as nx
 import structlog
 from watchdog.events import FileSystemEventHandler
@@ -134,17 +133,20 @@ class MemoryManager:
         self.graph = nx.DiGraph()
         self._load_graph_from_db()
 
-        # 2. ChromaDB persistent vector store
+        # 2. ChromaDB persistent vector store (initialized asynchronously so server boots in <3s!)
         self.chroma_client = None
         self.collection = None
-        self._init_chroma()
+        self._chroma_ready = False
+        self._chroma_thread = threading.Thread(target=self._init_chroma_and_migrate, daemon=True, name="astryx-chroma-init")
+        self._chroma_thread.start()
 
-        # 3. Migrate any orphan entries from legacy Chroma or graph.db
-        self._migrate_legacy_data()
-
-        # 4. Watchdog auto-indexer
+        # 3. Watchdog auto-indexer
         self.observer = None
         self._start_watchdog()
+
+    def _init_chroma_and_migrate(self) -> None:
+        self._init_chroma()
+        self._migrate_legacy_data()
 
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(str(self.db_path), timeout=15, check_same_thread=False)
@@ -208,15 +210,23 @@ class MemoryManager:
 
     def _init_chroma(self) -> None:
         try:
-            self.chroma_client = chromadb.PersistentClient(path=str(self.memory_dir / "chromadb"))
-            self.collection = self.chroma_client.get_or_create_collection(
+            import chromadb
+            client = chromadb.PersistentClient(path=str(self.memory_dir / "chromadb"))
+            col = client.get_or_create_collection(
                 name="astryx_omega_memory",
                 metadata={"hnsw:space": "cosine"},
             )
-            logger.info("chromadb_initialized", count=self.collection.count())
+            with self._lock:
+                self.chroma_client = client
+                self.collection = col
+                self._chroma_ready = True
+            logger.info("chromadb_initialized", count=col.count())
         except Exception as e:
-            logger.error("chromadb_init_error", error=str(e))
-            self.collection = None
+            logger.warning("chromadb_unavailable_using_fts5_mode", error=str(e))
+            with self._lock:
+                self.chroma_client = None
+                self.collection = None
+                self._chroma_ready = True
 
     def _migrate_legacy_data(self) -> None:
         """One-time safe import from old 'astryx_memory' collection or 'graph.db' if present."""
