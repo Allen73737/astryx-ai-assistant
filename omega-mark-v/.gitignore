@@ -1,0 +1,60 @@
+# Node dependencies
+node_modules/
+
+# Python Virtual Environments
+backend/.venv/
+.venv/
+venv/
+env/
+ENV/
+
+# Build & output directories
+dist/
+out/
+build/
+*.egg-info/
+
+# Python bytecode & cache
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Environment variables & secrets
+.env
+.env.*
+backend/.env
+!backend/.env.example
+
+# Memory databases, vector store, settings & secrets index
+backend/memory_data/
+memory_data/
+backend/knowledge_base/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+secret_index.json
+
+# Audio cache & screenshots
+*.mp3
+*.wav
+*.webm
+*.png
+*.jpg
+*.jpeg
+!resources/*.png
+!build/*.png
+
+# Logs & Audit
+*.log*
+astryx_audit.log
+logs/
+
+# IDE & OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+.eslintcache
