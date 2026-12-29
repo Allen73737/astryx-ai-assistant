@@ -259,6 +259,7 @@ class VoiceEngine:
         self._saying: list[str] = []     # Latest sentences spoken, to recognise our own echo
         self._barge_busy = False
         self._wake_busy = False          # A wake-word transcription is in flight
+        self._short_clips: dict[tuple, bytes] = {}      # spoken audio of short phrases
         self._commands_in_flight = 0     # Voice commands being transcribed
         self._speak_lock = asyncio.Lock() # Lock to prevent concurrent voice overlap
         self._synth_sem = asyncio.Semaphore(MAX_PARALLEL_SYNTH)
@@ -893,6 +894,15 @@ class VoiceEngine:
         rate = _shift(self.selected_rate, d_rate, "%")
         pitch = _shift(self.selected_pitch, d_pitch, "Hz")
         volume = f"{d_vol:+d}%"
+
+        def _saved(audio: bytes) -> str:
+            fd, path = tempfile.mkstemp(suffix=".mp3")
+            with os.fdopen(fd, "wb") as f:
+                f.write(audio)
+            return path
+        key = (text, voice, rate, pitch, volume)
+        if key in self._short_clips:            # "Yes, sir?" again: no trip to the internet
+            return _saved(self._short_clips[key])
         async with self._synth_sem:
             # Microsoft's "Multilingual" voices intermittently return no audio for hours while the plain voice of
             # the same speaker works; a voice that just failed is skipped for a while instead of stalling every sentence
@@ -912,10 +922,9 @@ class VoiceEngine:
 
                     await asyncio.wait_for(_collect(), timeout=8)
                     if audio:
-                        fd, path = tempfile.mkstemp(suffix=".mp3")
-                        with os.fdopen(fd, "wb") as f:
-                            f.write(audio)
-                        return path
+                        if len(text) <= 40 and len(self._short_clips) < 30:
+                            self._short_clips[key] = bytes(audio)
+                        return _saved(audio)
                 except asyncio.CancelledError:
                     raise
                 except Exception as e:

@@ -138,9 +138,10 @@ class VoiceFallback(unittest.TestCase):
                 if "Multilingual" in self.voice:
                     raise RuntimeError("No audio was received")
                 yield {"type": "audio", "data": b"x"}
-        with mock.patch("edge_tts.Communicate", Fake), mock.patch.object(voice_engine, "_voice_down_until", {}):
-            for _ in range(2):
-                path = asyncio.run(voice_engine._synthesize("hi", "en-US-AndrewMultilingualNeural"))
+        with mock.patch("edge_tts.Communicate", Fake), mock.patch.object(voice_engine, "_voice_down_until", {}), \
+                mock.patch.object(voice_engine, "_short_clips", {}):
+            for text in ("one", "two", "two"):       # the repeated one is not fetched again
+                path = asyncio.run(voice_engine._synthesize(text, "en-US-AndrewMultilingualNeural"))
                 self.assertTrue(path)
                 os.remove(path)
         self.assertEqual(used, ["en-US-AndrewMultilingualNeural", "en-US-AndrewNeural", "en-US-AndrewNeural"])
