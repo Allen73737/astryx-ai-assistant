@@ -60,6 +60,8 @@ MAX_PARALLEL_SYNTH = 3          # Sentences synthesized ahead of playback
 # Google ml-IN on the same audio), so it is only trusted for the wake word and for English.
 STT_MODEL_CLOUD = "whisper-large-v3"
 STT_PROMPT = "Hey Astryx. സംസാരം മലയാളത്തിലോ ഇംഗ്ലീഷിലോ ആകാം."
+# Given noise, Whisper likes to repeat the end of its own prompt as if it had been said
+_PROMPT_ECHO = {"ആകാം", "ഇംഗ്ലീഷിലോ ആകാം", "മലയാളത്തിലോ ഇംഗ്ലീഷിലോ ആകാം", "സംസാരം മലയാളത്തിലോ ഇംഗ്ലീഷിലോ ആകാം"}
 _OTHER_INDIC_SCRIPT = re.compile(r'[ऀ-೿]')        # Devanagari … Kannada (not Malayalam)
 _MALAYALAM = re.compile(r'[ഀ-ൿ]')
 _REPEATED_CONJUNCT = re.compile(r'((.)്)\1{2,}')       # Whisper stutter: ന്ന്ന്ന്ന്
@@ -437,7 +439,7 @@ class VoiceEngine:
 
         # Addressed to us: a Malayalam command in the same breath is worth hearing properly
         if rest and settings.STT_GOOGLE_MALAYALAM and _MALAYALAM.search(rest):
-            better = await self._google_malayalam(raw_audio, sample_rate)
+            better = await self._google_malayalam(raw_audio, sample_rate) or ""
             woke_again, better_rest = self._split_wake_word(better)
             if woke_again:
                 rest = better_rest
@@ -687,9 +689,9 @@ class VoiceEngine:
                         return "", "noise"
                 return (j.get("text") or "").strip(), (j.get("language") or "").lower()
 
-    async def _google_malayalam(self, raw_pcm: bytes, sample_rate: int) -> str:
-        """Malayalam speech → text with Google's recogniser ('' when it hears no Malayalam)."""
-        def _recognize(pcm: bytes) -> str:
+    async def _google_malayalam(self, raw_pcm: bytes, sample_rate: int) -> str | None:
+        """Malayalam speech → text with Google's recogniser ('' when it hears no words, None when it can't be reached)."""
+        def _recognize(pcm: bytes) -> str | None:
             import speech_recognition as sr
             rec = sr.Recognizer()
             rec.operation_timeout = 8
@@ -699,10 +701,10 @@ class VoiceEngine:
                 return ""
             except Exception as e:
                 logger.warning("google_stt_failed", error=str(e)[:120])
-                return ""
+                return None
 
         parts = await asyncio.gather(*(asyncio.to_thread(_recognize, p) for p in split_pcm(raw_pcm, sample_rate)))
-        return " ".join(p for p in parts if p).strip()
+        return " ".join(p for p in parts if p).strip() or (None if None in parts else "")
 
     async def _transcribe_pcm(self, raw_pcm: bytes, sample_rate: int, apply_learning: bool = True,
                               malayalam: bool = True) -> str:
@@ -740,7 +742,11 @@ class VoiceEngine:
             if heard:
                 logger.info("google_malayalam_success", text=heard[:60], whisper=raw_text[:60])
                 raw_text = heard
-        if lang == "noise" and not raw_text:
+            elif heard is not None and _MALAYALAM.search(raw_text):
+                # Google heard no words; Whisper alone writes nonsense Malayalam for noise and mumbling
+                logger.info("malayalam_unconfirmed", whisper=raw_text[:60])
+                return ""
+        if (lang == "noise" and not raw_text) or raw_text.strip(" .,!?") in _PROMPT_ECHO:
             return ""
 
         if not raw_text:

@@ -57,7 +57,8 @@ class Hearing(unittest.TestCase):
         self.assertEqual(self.hear(("Open Chrome.", "english"), "ഓപ്പൺ ക്രോം")[0], "Open Chrome.")
 
     def test_falls_back_to_whisper(self):
-        self.assertEqual(self.hear(("സുഖമാനോ", "malayalam"), "")[0], "സുഖമാനോ")
+        self.assertEqual(self.hear(("സുഖമാനോ", "malayalam"), None)[0], "സുഖമാനോ")     # Google unreachable
+        self.assertEqual(self.hear(("സുഖമാനോ", "malayalam"), "")[0], "")              # Google heard no words
 
     def test_noise_stays_silent(self):
         self.assertEqual(self.hear(("", "noise"), "")[0], "")
