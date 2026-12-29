@@ -225,7 +225,7 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
                 payload = msg.get("payload", {})
 
                 # These run commands and touch files without asking: this computer only
-                if (msg_type.startswith(("ide_", "autopilot_")) or msg_type in ("run_tool", "feature_execute", "mail_send_confirm")) and \
+                if (msg_type.startswith(("ide_", "autopilot_", "owner_")) or msg_type in ("run_tool", "feature_execute", "mail_send_confirm")) and \
                         (websocket.client.host if websocket.client else "") not in ("127.0.0.1", "::1", "localhost"):
                     logger.warning("remote_command_refused", type=msg_type)
                     continue
@@ -284,6 +284,18 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
                             note = f"That didn't work: {type(err).__name__}."
                         await ws_manager.send_message("autopilot_data", await autopilot.snapshot(note), websocket)
                     asyncio.create_task(_autopilot())
+
+                # ── Personal panel: the owner's details and documents (core/owner.py) ──
+                elif msg_type.startswith("owner_"):
+                    async def _owner(action=msg_type.removeprefix("owner_"), data_in=payload):
+                        from core.owner import owner
+                        try:
+                            note = await owner.handle(action, data_in)
+                        except Exception as err:
+                            logger.error("owner_failed", action=action, error=str(err)[:200])
+                            note = f"That didn't work: {type(err).__name__}."
+                        await ws_manager.send_message("owner_data", owner.snapshot(note), websocket)
+                    asyncio.create_task(_owner())
 
                 elif msg_type == "manual_voice_toggle":
                     asyncio.create_task(voice_engine.toggle_manual_voice())

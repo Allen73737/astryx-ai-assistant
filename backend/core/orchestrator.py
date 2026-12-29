@@ -16,6 +16,7 @@ from core.calculator import answered_from_head
 from core.context import request_id
 from core.local_llm_client import lm_client
 from core.model_manager import model_manager, SwapState
+from core.owner import owner
 from core.tool_catalog import select_tools, tools_block
 from core.tool_registry import tool_registry
 from core.voice_engine import voice_engine, strip_emotion_tags
@@ -416,7 +417,7 @@ class Orchestrator:
                     # Without this the Malayalam-heavy system prompt pulls English questions into Malayalam
                     language_hint = "\n\nLANGUAGE INSTRUCTION: The user is speaking English — respond in English."
 
-            memory_block = await long_term_memory.context_block(intent)
+            memory_block = owner.prompt_block(f"{message} {intent}") + await long_term_memory.context_block(intent)
             from core.protocols import protocols
             protocol_name = protocols.match_invocation(message)
             protocol_hint = (f"\n\nThe user is invoking the '{protocol_name}' protocol: call "

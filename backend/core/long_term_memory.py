@@ -25,6 +25,8 @@ from pathlib import Path
 import numpy as np
 import structlog
 
+from core.owner import owner
+
 logger = structlog.get_logger(__name__)
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
@@ -206,6 +208,10 @@ class LongTermMemory:
         with self._lock, self._conn() as c:
             return c.execute("DELETE FROM facts WHERE id=?", (int(fact_id),)).rowcount > 0
 
+    def delete_source(self, source: str) -> None:
+        with self._lock, self._conn() as c:
+            c.execute("DELETE FROM facts WHERE source=?", (source,))
+
     def list_facts(self, limit: int = 200) -> list[dict]:
         rows = self._rows("ORDER BY CASE category WHEN 'episode' THEN 1 ELSE 0 END, importance DESC, "
                           "updated_at DESC LIMIT ?", (limit,))
@@ -339,7 +345,7 @@ class LongTermMemory:
         if m:
             fact = await self._third_person(m.group(1).strip().rstrip("."))
             fid, created = await self.add(fact, _guess_category(fact), 4, source="explicit")
-            return ("Noted, sir. I'll remember that." if created else "Got it — I've updated what I knew about that.")
+            return (f"Noted, {owner.call}. I'll remember that." if created else "Got it — I've updated what I knew about that.")
         m = _FORGET_RE.match(msg)
         if m:
             target = m.group(1).strip()
@@ -347,7 +353,7 @@ class LongTermMemory:
             if hits and await self._similar(target, hits[0]["text"]) >= 0.45:
                 self.delete(hits[0]["id"])
                 return f"Forgotten: \"{hits[0]['text']}\""
-            return "I don't have anything like that stored, sir."
+            return f"I don't have anything like that stored, {owner.call}."
         return None
 
     @staticmethod
@@ -376,7 +382,7 @@ class LongTermMemory:
     def describe(self, limit: int = 25) -> str:
         facts = [f for f in self.list_facts(limit * 2) if f["category"] != "episode"][:limit]
         if not facts:
-            return "I haven't stored anything about you yet, sir. Tell me things to remember, or just keep talking."
+            return f"I haven't stored anything about you yet, {owner.call}. Tell me things to remember, or just keep talking."
         by_cat: dict[str, list[str]] = {}
         for f in facts:
             by_cat.setdefault(f["category"], []).append(f["text"])
