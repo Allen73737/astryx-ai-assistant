@@ -2,6 +2,8 @@ import asyncio
 import psutil
 import structlog
 from core.voice_engine import voice_engine
+
+from core.owner import owner
 from api.websockets import ws_manager
 
 logger = structlog.get_logger(__name__)
@@ -37,9 +39,9 @@ class ProactiveMonitor:
                 alert_msg = None
                 
                 if cpu_percent > 150: # Disabled because it interrupts AI TTS
-                    alert_msg = f"Sir, I must warn you. The CPU utilization has spiked to {int(cpu_percent)} percent. System stability may be compromised."
+                    alert_msg = f"{owner.call_start}, I must warn you. The CPU utilization has spiked to {int(cpu_percent)} percent. System stability may be compromised."
                 elif mem_percent > 95:
-                    alert_msg = f"Sir, we are running critically low on memory. RAM usage is at {int(mem_percent)} percent."
+                    alert_msg = f"{owner.call_start}, we are running critically low on memory. RAM usage is at {int(mem_percent)} percent."
                 
                 if alert_msg:
                     logger.warning("proactive_hardware_alert", cpu=cpu_percent, mem=mem_percent)

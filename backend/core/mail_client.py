@@ -22,6 +22,8 @@ from email.utils import parsedate_to_datetime, parseaddr
 
 import structlog
 
+from core.owner import owner
+
 from config import settings
 
 logger = structlog.get_logger(__name__)
@@ -109,7 +111,7 @@ class MailClient:
         """Unread mail, most important first, with what needs a reply."""
         mails = await self.unread(limit)
         if not mails:
-            return "Inbox zero, sir — no unread email."
+            return f"Inbox zero, {owner.call} — no unread email."
         listing = "\n".join(f"[{i + 1}] From: {m['from']} <{m['from_addr']}> | {m['date']} | {m['subject']}\n"
                             f"    {m['snippet'][:300]}" for i, m in enumerate(mails))
         try:
@@ -147,7 +149,7 @@ class MailClient:
     async def send_pending(self) -> str:
         """Only ever called from a direct user action — never from an LLM tool tag."""
         if not self.pending_draft:
-            return "There's no email draft waiting, sir."
+            return f"There's no email draft waiting, {owner.call}."
         if not self.configured:
             return SETUP_HELP
         d = self.pending_draft

@@ -23,6 +23,8 @@ from pathlib import Path
 
 import structlog
 
+from core.owner import owner
+
 from core.time_parse import describe, next_run, parse_schedule
 
 logger = structlog.get_logger(__name__)
@@ -177,7 +179,7 @@ class Routines:
         from core.voice_engine import voice_engine
         logger.info("routine_fired", id=r["id"], kind=r["kind"], title=r["title"])
         if r["kind"] == "reminder":
-            text = f"Reminder, sir: {r['prompt']}"
+            text = f"Reminder, {owner.call}: {r['prompt']}"
             await ws_manager.broadcast_typed("routine_fired", {"title": "Astryx reminder", "body": r["prompt"]})
             await ws_manager.broadcast_typed("chat_response", {
                 "id": f"routine-{r['id']}-{time.time()}", "content": f"⏰ {text}", "model": "routines", "done": True})
@@ -203,7 +205,7 @@ class Routines:
             self._alerted_events.add(key)
             from api.websockets import ws_manager
             from core.voice_engine import voice_engine
-            text = f"Sir, {ev['title']} starts in {max(1, round(mins))} minutes" + \
+            text = f"{owner.call_start}, {ev['title']} starts in {max(1, round(mins))} minutes" + \
                    (f", at {ev['location']}." if ev.get("location") else ".")
             await ws_manager.broadcast_typed("routine_fired", {"title": ev["title"], "body": text})
             await ws_manager.broadcast_typed("chat_response", {

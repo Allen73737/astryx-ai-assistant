@@ -15,6 +15,8 @@ from pathlib import Path
 
 import structlog
 
+from core.owner import owner
+
 logger = structlog.get_logger(__name__)
 
 CONTEXT_TTL_S = 600
@@ -49,13 +51,13 @@ class ScreenAssist:
             "DESCRIPTION: what app/site is open and what the user is doing; transcribe any error messages, "
             "code, dialog text or key numbers exactly (this is kept as context, be thorough but under 200 words).\n"
             f"REPLY: answer the user's request — \"{ask}\" — like a sharp assistant talking: concrete, "
-            "2-5 sentences; if there is an error, say what it means and the fix. Address them as sir."
+            "2-5 sentences; if there is an error, say what it means and the fix. Address them as " + owner.call + "."
         )
         raw = await lm_client.analyze_image(path, prompt, max_tokens=1500)
         raw = re.sub(r"<think>.*?</think>", "", raw or "", flags=re.S).strip()
         if raw.startswith("Error"):
             logger.warning("screen_analyze_failed", result=raw[:120])
-            return "I couldn't get a clear look at your screen just now, sir — the vision model didn't respond."
+            return f"I couldn't get a clear look at your screen just now, {owner.call} — the vision model didn't respond."
         m = re.search(r"DESCRIPTION:\s*(.*?)\s*REPLY:\s*(.*)", raw, re.S | re.I)
         description, reply = (m.group(1).strip(), m.group(2).strip()) if m else (raw, raw)
         self._context = (time.monotonic(), description)
@@ -67,7 +69,7 @@ class ScreenAssist:
         from core.voice_engine import voice_engine
         if not path or not os.path.exists(path):
             await ws_manager.broadcast_typed("chat_response", {
-                "id": f"screen-{time.time()}", "content": "Screen capture failed, sir.", "model": "screen-assist",
+                "id": f"screen-{time.time()}", "content": f"Screen capture failed, {owner.call}.", "model": "screen-assist",
                 "done": True})
             return
         # Keep only the latest capture on disk

@@ -22,6 +22,8 @@ from pathlib import Path
 
 import structlog
 
+from core.owner import owner
+
 logger = structlog.get_logger(__name__)
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
@@ -135,7 +137,7 @@ class PersonalCurator:
     def follow(self, topic: str) -> str:
         topic = topic.strip()
         if not topic:
-            return "Tell me what to follow, sir."
+            return f"Tell me what to follow, {owner.call}."
         if topic.lower() not in (f.lower() for f in self.profile["followed"]):
             self.profile["followed"].append(topic)
             self._save()
@@ -328,7 +330,7 @@ class PersonalCurator:
             "Today, Your agenda, Inbox, Curated for you, Markets, Suggestion. Keep each item to one line."
         )
         prompt = (
-            "You are ASTRYX, the user's personal assistant (address them as 'sir'). Write their personal "
+            "You are ASTRYX, the user's personal assistant (address them as '" + owner.call + "'). Write their personal "
             f"briefing from these facts only — never invent events, prices or headlines. {style} "
             "In 'Curated for you', pick the most relevant headlines for their interests and say in a few words "
             "why each matters to them. Use 'about_the_user' to make it personal (never list those facts). "
@@ -381,7 +383,7 @@ class PersonalCurator:
         part = "morning" if now.hour < 12 else "afternoon" if now.hour < 17 else "evening"
         if malayalam:
             return "നമസ്കാരം. ഇന്നത്തെ ബ്രീഫിംഗ് തയ്യാറാണ് — 'brief me' എന്ന് പറഞ്ഞാൽ മതി."
-        return f"Good {part}, sir. Your briefing is ready whenever you are — just say 'brief me'."
+        return f"Good {part}, {owner.call}. Your briefing is ready whenever you are — just say 'brief me'."
 
     async def handle_command(self, data: str) -> str:
         """<BRIEFING>today | interests | follow|topic | unfollow|topic | tickers|AAPL,TSLA | time|07:30</BRIEFING>"""

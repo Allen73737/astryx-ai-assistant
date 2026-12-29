@@ -11,6 +11,8 @@ from typing import Any
 
 import structlog
 
+from core.owner import owner
+
 logger = structlog.get_logger(__name__)
 
 class SystemAutomationAgent:
@@ -350,7 +352,7 @@ class SystemAutomationAgent:
                             import time
                             time.sleep(0.8)
                             _bring_powerpoint_to_front()
-                            return f"Opened Microsoft PowerPoint on your screen, sir."
+                            return f"Opened Microsoft PowerPoint on your screen, {owner.call}."
                     except Exception:
                         pass
                 subprocess.Popen(["cmd", "/c", "start", "", cmd_target], shell=True)
@@ -1182,7 +1184,7 @@ class SystemAutomationAgent:
             from core.voice_engine import voice_engine
             import sys
             async def _boom():
-                await voice_engine.speak("Self destruct protocol authorized. Goodbye, sir.")
+                await voice_engine.speak(f"Self destruct protocol authorized. Goodbye, {owner.call}.")
                 import time
                 time.sleep(3)
                 import os
