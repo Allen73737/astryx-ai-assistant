@@ -63,7 +63,7 @@ Autopilot lets Astryx act on your PC, check its own work and take it back. Every
 | 🧮 **Exact calculator** | Works out sums, percentages and interest instead of letting the AI guess. | "What is 18.5% of 24750?" |
 | 📱 **Phone link** | Chat, send voice messages and approve actions from your own private Telegram bot. | `/screen` `/status` `/undo` `/stop` |
 | 🗣️ **Talk over it** | Speak while Astryx is talking and it stops to listen, ignoring its own echo. | "Stop" |
-| 🔐 **Voice ID** | Once taught, a spoken approval of a risky action only counts in your voice. | *Teach my voice* |
+| 🔐 **Voice ID** | Once taught, only your voice can give spoken commands or approve risky actions. | *Teach my voice* |
 
 ### Calling Astryx
 
@@ -71,8 +71,19 @@ Say **"Hey Astryx"** or **clap twice**, even when Astryx is closed.
 
 - Turn on **Always listen** in the tray menu. A small listener (`backend/ears.py`) then starts with Windows and opens Astryx in the background.
 - The name and the claps are recognised on your PC. No sound is stored, and room talk isn't sent online unless Astryx hears its name. The exceptions are presentation voice control, and a PC where the speech model couldn't be installed. The first start downloads a 17 MB speech model.
+- Once it knows your voice, it obeys only you (see below).
 - **✕** hides Astryx, so it comes back quickly. **Quit** in the tray menu closes it fully; you can still call it, but starting again takes longer.
 - It can't hear you while the PC is asleep, shut down or signed out.
+
+### Your details and your voice
+
+Open the **Personal** tab and find **About you**.
+
+- **Name and details:** Astryx always remembers them and calls you by the name in *Call me*.
+- **Résumé and documents:** upload PDF, Word or text files up to 8 MB. Astryx learns the key facts and uses the full text for things like cover letters. Deleting a file also deletes what it learned from it.
+- **Only your voice:** choose *Teach my voice* and say four sentences. After that, Astryx refuses spoken commands from anyone else. You can switch this off in the same place.
+- **What voice matching can't do:** a voice very like yours, or a recording of you, could pass. Typing isn't checked. Very short words are accepted for a minute after Astryx last recognised you.
+- Your details, files and voice print are stored only on your PC. The AI model you use receives what it needs to answer.
 
 ### Setting it up
 
